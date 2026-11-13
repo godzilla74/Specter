@@ -39,7 +39,8 @@ class Agent:
         self.messages.append({"role": "user", "content": user_text})
         for _ in range(max_rounds):
             resp = self.client.chat(model=self.model, messages=self.messages,
-                                    tools=schemas.TOOLS)
+                                    tools=schemas.TOOLS,
+                                    options={"temperature": 0.3})
             msg = resp["message"]
             self.messages.append(msg)
             calls = msg.get("tool_calls") or []
