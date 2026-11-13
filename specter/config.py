@@ -1,0 +1,61 @@
+"""Specter configuration and scope state.
+
+Scope is the single most important safety primitive. Every active action
+(replay, fuzz) is checked against scope in code, not in the prompt, so a
+local model cannot talk its way past it.
+"""
+from __future__ import annotations
+
+import json
+import os
+from dataclasses import dataclass, field, asdict
+from pathlib import Path
+
+DATA_DIR = Path(os.environ.get("SPECTER_DATA", Path.home() / ".specter"))
+DATA_DIR.mkdir(parents=True, exist_ok=True)
+
+DB_PATH = DATA_DIR / "specter.db"
+AUDIT_PATH = DATA_DIR / "audit.log"
+CONFIG_PATH = DATA_DIR / "config.json"
+
+# mitmproxy listen address
+PROXY_HOST = os.environ.get("SPECTER_PROXY_HOST", "127.0.0.1")
+PROXY_PORT = int(os.environ.get("SPECTER_PROXY_PORT", "8080"))
+
+# Ollama
+OLLAMA_HOST = os.environ.get("OLLAMA_HOST", "http://127.0.0.1:11434")
+OLLAMA_MODEL = os.environ.get("SPECTER_MODEL", "qwen2.5:14b")
+
+
+@dataclass
+class Settings:
+    """Mutable runtime settings, persisted to config.json."""
+
+    # Scope: request hosts must match one of these suffixes to be actively tested.
+    # Empty list means "nothing in scope" -> all active actions refused.
+    scope_hosts: list[str] = field(default_factory=list)
+
+    # Require human approval before any active (state-touching) action.
+    require_approval: bool = True
+
+    # HTTP methods considered "safe" for replay without extra warning.
+    safe_methods: list[str] = field(default_factory=lambda: ["GET", "HEAD", "OPTIONS"])
+
+    # Max requests a single fuzz run may send (belt-and-suspenders rate guard).
+    fuzz_max_requests: int = 500
+
+    # Model override
+    model: str = OLLAMA_MODEL
+
+    @classmethod
+    def load(cls) -> "Settings":
+        if CONFIG_PATH.exists():
+            try:
+                data = json.loads(CONFIG_PATH.read_text())
+                return cls(**{k: v for k, v in data.items() if k in cls.__dataclass_fields__})
+            except Exception:
+                pass
+        return cls()
+
+    def save(self) -> None:
+        CONFIG_PATH.write_text(json.dumps(asdict(self), indent=2))

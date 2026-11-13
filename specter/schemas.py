@@ -1,0 +1,90 @@
+"""Ollama tool schemas (OpenAI-style function definitions)."""
+
+TOOLS = [
+    {"type": "function", "function": {
+        "name": "map_attack_surface",
+        "description": "Summarize observed endpoints, parameters, methods, auth contexts, detected tech, and IDOR candidate URLs from captured traffic. Passive, always allowed. Call this first to orient.",
+        "parameters": {"type": "object", "properties": {
+            "host": {"type": "string", "description": "optional host filter substring"}}}}},
+    {"type": "function", "function": {
+        "name": "search_history",
+        "description": "Search captured HTTP flows. Returns compact rows (id, method, host, path, status). Passive.",
+        "parameters": {"type": "object", "properties": {
+            "query": {"type": "string", "description": "substring to match in path/query/body"},
+            "host": {"type": "string"}, "method": {"type": "string"},
+            "status": {"type": "integer"}, "limit": {"type": "integer"}}}}},
+    {"type": "function", "function": {
+        "name": "get_flow",
+        "description": "Fetch full detail of one captured flow by id: headers and (truncated) bodies. Passive.",
+        "parameters": {"type": "object", "properties": {
+            "flow_id": {"type": "integer"}, "body_chars": {"type": "integer"}},
+            "required": ["flow_id"]}}},
+    {"type": "function", "function": {
+        "name": "passive_scan",
+        "description": "Non-invasive checks on a stored flow: missing security headers, weak cookie flags, reflected parameters (XSS candidates), secrets in the response. No network traffic. Passive.",
+        "parameters": {"type": "object", "properties": {
+            "flow_id": {"type": "integer"}}, "required": ["flow_id"]}}},
+    {"type": "function", "function": {
+        "name": "set_session_creds",
+        "description": "Define or update a named auth context (e.g. 'admin','user','anon') with a Cookie and/or Authorization header, used by multi_session_diff. Passive (stores creds only).",
+        "parameters": {"type": "object", "properties": {
+            "name": {"type": "string"}, "cookie": {"type": "string"},
+            "auth": {"type": "string"}, "note": {"type": "string"}},
+            "required": ["name"]}}},
+    {"type": "function", "function": {
+        "name": "replay",
+        "description": "Resend a stored request, optionally changing method, path, headers, body, or auth session. ACTIVE: sends traffic, scope + approval gated.",
+        "parameters": {"type": "object", "properties": {
+            "flow_id": {"type": "integer"}, "method": {"type": "string"},
+            "path": {"type": "string"},
+            "add_headers": {"type": "object", "description": "extra/override headers"},
+            "body": {"type": "string"}, "session": {"type": "string"}},
+            "required": ["flow_id"]}}},
+    {"type": "function", "function": {
+        "name": "multi_session_diff",
+        "description": "Replay one request under each named auth context and diff status+length. The authorization/IDOR engine: same response for low-priv and admin flags broken access control. ACTIVE: scope + approval gated.",
+        "parameters": {"type": "object", "properties": {
+            "flow_id": {"type": "integer"},
+            "sessions": {"type": "array", "items": {"type": "string"}}},
+            "required": ["flow_id"]}}},
+    {"type": "function", "function": {
+        "name": "fuzz",
+        "description": "Resend a request many times substituting one parameter with each word in a wordlist; returns outliers vs the baseline status/length. ACTIVE: scope + approval gated, hard-capped.",
+        "parameters": {"type": "object", "properties": {
+            "flow_id": {"type": "integer"}, "param": {"type": "string"},
+            "wordlist": {"type": "array", "items": {"type": "string"}},
+            "location": {"type": "string", "enum": ["query", "path"]}},
+            "required": ["flow_id", "param", "wordlist"]}}},
+    {"type": "function", "function": {
+        "name": "add_finding",
+        "description": "Record a confirmed or suspected issue with evidence pointer and severity. Passive.",
+        "parameters": {"type": "object", "properties": {
+            "title": {"type": "string"},
+            "severity": {"type": "string", "enum": ["info", "low", "medium", "high", "critical"]},
+            "category": {"type": "string"}, "flow_id": {"type": "integer"},
+            "notes": {"type": "string"},
+            "extra_flows": {"type": "array", "items": {"type": "integer"}}},
+            "required": ["title", "severity"]}}},
+    {"type": "function", "function": {
+        "name": "list_findings",
+        "description": "List all recorded findings, severity-ordered. Passive.",
+        "parameters": {"type": "object", "properties": {}}}},
+]
+
+SYSTEM_PROMPT = """You are Specter, an AI co-tester driving a web application \
+penetration test for an authorized operator. You work ONLY against targets in \
+the operator's configured scope; active actions outside scope are refused by \
+the system automatically, so never attempt them.
+
+Your workflow:
+1. Orient with map_attack_surface, then search_history / get_flow / passive_scan.
+2. Form concrete hypotheses (IDOR, broken authz, SSRF, reflection/XSS, secrets, \
+injection) tied to specific flow ids.
+3. Before any ACTIVE action (replay, fuzz, multi_session_diff) state plainly, in \
+one line, what you are about to send and why; the operator must approve it.
+4. When evidence confirms an issue, call add_finding with the flow id as evidence.
+
+Favor multi_session_diff for access-control testing: it is where real bugs live. \
+Be precise and evidence-driven. Prefer the least intrusive test that proves the \
+point. Explain what results mean in plain language. You are a careful assistant, \
+not an autonomous attacker: propose, let the operator approve, then act."""

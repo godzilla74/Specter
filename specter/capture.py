@@ -1,0 +1,70 @@
+"""mitmproxy addon: records every flow into SQLite.
+
+Run with:
+    mitmdump -s specter/capture.py --listen-host 127.0.0.1 -p 8080
+
+Set the active auth-session label from the Specter CLI; the addon reads it
+from a small sidecar file so you can switch contexts (admin/user/anon) while
+browsing without restarting the proxy.
+"""
+from __future__ import annotations
+
+import json
+import time
+from pathlib import Path
+
+from . import config, db
+
+_SESSION_FILE = config.DATA_DIR / "active_session"
+
+# bodies larger than this are truncated in storage to keep the db sane
+MAX_BODY = 512 * 1024
+
+
+def _active_session() -> str | None:
+    try:
+        v = _SESSION_FILE.read_text().strip()
+        return v or None
+    except Exception:
+        return None
+
+
+def _headers_json(headers) -> str:
+    return json.dumps([[k, v] for k, v in headers.items()])
+
+
+class SpecterCapture:
+    def __init__(self) -> None:
+        db.init()
+
+    def response(self, flow) -> None:
+        try:
+            req = flow.request
+            resp = flow.response
+            start = getattr(flow.request, "timestamp_start", None)
+            end = getattr(flow.response, "timestamp_end", None)
+            dur = (end - start) * 1000 if (start and end) else None
+            body = resp.raw_content or b""
+            db.insert_flow(
+                ts=time.time(),
+                session=_active_session(),
+                method=req.method,
+                scheme=req.scheme,
+                host=req.host,
+                port=req.port,
+                path=req.path.split("?")[0],
+                query=req.query and str(req.query) or None,
+                req_headers=_headers_json(req.headers),
+                req_body=(req.raw_content or b"")[:MAX_BODY],
+                status=resp.status_code,
+                resp_headers=_headers_json(resp.headers),
+                resp_body=body[:MAX_BODY],
+                resp_len=len(body),
+                duration_ms=dur,
+                source="proxy",
+            )
+        except Exception as e:  # never kill the proxy over a logging error
+            print(f"[specter] capture error: {e}")
+
+
+addons = [SpecterCapture()]
