@@ -218,8 +218,12 @@ function esc(s){return (s||'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replac
 async function openCA(){const d=await (await fetch('/api/ca')).json();
   $('infoTitle').textContent='Specter CA';$('infoBody').textContent=d.instructions;$('infoOv').classList.add('show');}
 function openProxy(){$('infoTitle').textContent='Start the capturing proxy';
-  $('infoBody').textContent=state.proxy_cmd+'\n\nThen set your browser proxy to '+state.proxy+
-    ' and trust the Specter CA (CA cert button).';$('infoOv').classList.add('show');}
+  $('infoBody').textContent=
+    '1) Run the proxy (second terminal):\n'+state.proxy_cmd+
+    '\n\n2) Launch a Chrome that proxies loopback too (Chrome never proxies\n'+
+    '   localhost/127.0.0.1 without this; quit other Chrome windows first):\n'+state.browser_cmd+
+    '\n\n3) Trust the Specter CA (CA cert button). Then browse your target.';
+  $('infoOv').classList.add('show');}
 
 connect();loadState();refreshFlows();refreshFindings();
 setInterval(()=>{refreshFlows();refreshFindings();},3500);

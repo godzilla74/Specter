@@ -51,6 +51,10 @@ def state() -> dict:
         "active_session": _read_label(),
         "proxy_cmd": (f"mitmdump -s specter/capture.py --set confdir='{ca.CA_DIR}' "
                       f"--listen-host {config.PROXY_HOST} -p {config.PROXY_PORT}"),
+        "browser_cmd": ('/Applications/Google Chrome.app/Contents/MacOS/Google Chrome '
+                        f'--user-data-dir="{config.DATA_DIR}/chrome" '
+                        f'--proxy-server="{config.PROXY_HOST}:{config.PROXY_PORT}" '
+                        '--proxy-bypass-list="<-loopback>"'),
     }
 
 

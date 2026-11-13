@@ -43,7 +43,10 @@ First launch generates the Specter CA. In the UI:
 
 1. Click **CA cert** and run the one-line command to trust it.
 2. Click **Start proxy**, copy the command, run it in a second terminal.
-3. Point your browser's proxy at `127.0.0.1:8080`.
+3. Point your browser's proxy at `127.0.0.1:8080`. **To test a local target,
+   Chrome will not proxy `localhost`/`127.0.0.1` unless you strip its built-in
+   loopback bypass.** Launch a dedicated Chrome instead:
+   `/Applications/Google\ Chrome.app/Contents/MacOS/Google\ Chrome --user-data-dir="$HOME/.specter/chrome" --proxy-server="127.0.0.1:8080" --proxy-bypass-list="<-loopback>"`
 4. Add your target to **scope** (nothing is active-testable until you do).
 5. Set a **session** label (admin / user / anon) and browse the target.
 
