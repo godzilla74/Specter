@@ -54,20 +54,20 @@ def install_instructions() -> str:
   {CA_DIR}
 
 Install the CA so your browser trusts intercepted HTTPS (run yourself; this
-changes your system trust store, so Specter will not do it for you):
+changes your system trust store, so Specter will not do it for you).
+Each command is a single line, ready to paste.
 
-  macOS (System keychain, all users):
-    sudo security add-trusted-cert -d -r trustRoot \\
-      -k /Library/Keychains/System.keychain "{cert}"
+  macOS - Chrome, Safari, Edge (they all use the System keychain, all users):
+    sudo security add-trusted-cert -d -r trustRoot -k /Library/Keychains/System.keychain "{cert}"
 
-  macOS (login keychain, just you):
-    security add-trusted-cert -r trustRoot \\
-      -k ~/Library/Keychains/login.keychain-db "{cert}"
+  macOS - login keychain only (just you, no sudo):
+    security add-trusted-cert -r trustRoot -k ~/Library/Keychains/login.keychain-db "{cert}"
 
-  Firefox (has its own store): Settings > Privacy & Security > Certificates >
-    View Certificates > Authorities > Import > select
-    {cert}  and trust it for websites.
+  Firefox (has its own store, not the keychain): Settings > Privacy & Security >
+    Certificates > View Certificates > Authorities > Import > select the file
+    below and check "Trust this CA to identify websites":
+    {cert}
 
-Remove it when you are done testing:
+Remove it when you are done testing (single line):
   sudo security delete-certificate -c "{CN}" /Library/Keychains/System.keychain
 """
