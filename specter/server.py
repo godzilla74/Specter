@@ -45,6 +45,7 @@ def index() -> str:
 def state() -> dict:
     return {
         "scope": SETTINGS.scope_hosts,
+        "exclude": SETTINGS.exclude_hosts,
         "require_approval": SETTINGS.require_approval,
         "model": SETTINGS.model,
         "proxy": f"{config.PROXY_HOST}:{config.PROXY_PORT}",
@@ -73,6 +74,37 @@ def scope_edit(body: ScopeBody) -> dict:
         audit.log("scope_rm", host=body.host)
     SETTINGS.save()
     return {"scope": SETTINGS.scope_hosts}
+
+
+class ExcludeBody(BaseModel):
+    action: str  # add | rm
+    host: str
+
+
+@app.post("/api/exclude")
+def exclude_edit(body: ExcludeBody) -> dict:
+    if body.action == "add" and body.host and body.host not in SETTINGS.exclude_hosts:
+        SETTINGS.exclude_hosts.append(body.host)
+    elif body.action == "rm":
+        SETTINGS.exclude_hosts = [h for h in SETTINGS.exclude_hosts if h != body.host]
+    SETTINGS.save()
+    audit.log("exclude_edit", action=body.action, host=body.host)
+    return {"exclude": SETTINGS.exclude_hosts}
+
+
+class ClearBody(BaseModel):
+    findings: bool = False
+
+
+@app.post("/api/clear")
+def clear(body: ClearBody) -> dict:
+    conn = db.connect()
+    with conn:
+        nf = conn.execute("DELETE FROM flows").rowcount
+        nfind = conn.execute("DELETE FROM findings").rowcount if body.findings else 0
+    conn.close()
+    audit.log("clear", flows=nf, findings=nfind)
+    return {"cleared_flows": nf, "cleared_findings": nfind}
 
 
 class ApprovalBody(BaseModel):

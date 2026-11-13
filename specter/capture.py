@@ -19,7 +19,25 @@ from pathlib import Path
 # the project root importable and use absolute imports. Works both as
 # `mitmdump -s specter/capture.py` and as `from specter import capture`.
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-from specter import config, db
+from specter import config, db, scope
+
+# exclude list is hot-reloaded from config.json so UI/CLI edits take effect
+# without restarting the proxy
+_cfg_cache = {"mtime": 0.0, "excludes": []}
+
+
+def _excludes() -> list:
+    try:
+        m = config.CONFIG_PATH.stat().st_mtime
+    except OSError:
+        return _cfg_cache["excludes"]
+    if m != _cfg_cache["mtime"]:
+        _cfg_cache["mtime"] = m
+        try:
+            _cfg_cache["excludes"] = config.Settings.load().exclude_hosts
+        except Exception:
+            pass
+    return _cfg_cache["excludes"]
 
 _SESSION_FILE = config.DATA_DIR / "active_session"
 
@@ -47,6 +65,8 @@ class SpecterCapture:
         try:
             req = flow.request
             resp = flow.response
+            if scope.matches_any(req.host, _excludes()):
+                return  # background noise, dropped before storage
             start = getattr(flow.request, "timestamp_start", None)
             end = getattr(flow.response, "timestamp_end", None)
             dur = (end - start) * 1000 if (start and end) else None

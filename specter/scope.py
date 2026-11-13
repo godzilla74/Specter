@@ -22,17 +22,22 @@ def _host_of(url_or_host: str) -> str:
     return s.lower().rstrip(".")
 
 
-def in_scope(url_or_host: str, scope_hosts: list[str]) -> bool:
+def matches_any(url_or_host: str, patterns: list[str]) -> bool:
+    """True if the host equals or is a subdomain of any pattern."""
     host = _host_of(url_or_host)
     if not host:
         return False
-    for allowed in scope_hosts:
+    for allowed in patterns:
         a = allowed.lower().lstrip("*.").rstrip(".")
         if not a:
             continue
         if host == a or host.endswith("." + a):
             return True
     return False
+
+
+def in_scope(url_or_host: str, scope_hosts: list[str]) -> bool:
+    return matches_any(url_or_host, scope_hosts)
 
 
 def require_in_scope(url_or_host: str, scope_hosts: list[str]) -> None:

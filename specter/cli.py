@@ -37,6 +37,8 @@ HELP = """[bold]Specter commands[/]
   [cyan]/scope add <host>[/]   add a host to the active-test allowlist
   [cyan]/scope rm <host>[/]    remove a host
   [cyan]/scope list[/]         show scope
+  [cyan]/exclude add|rm|list[/]  hosts dropped at capture (telemetry/background noise)
+  [cyan]/clear [findings][/]   wipe captured traffic (add 'findings' to wipe those too)
   [cyan]/session <name>[/]     set the capture auth-label (admin/user/anon); 'none' to clear
   [cyan]/approval on|off[/]    toggle approval gate for active actions (default on)
   [cyan]/proxy[/]              print the command to start the capturing proxy
@@ -105,6 +107,27 @@ def _cmd(line: str, ctx: ToolContext, agent: Agent) -> bool:
         if arg:
             s.model = arg; s.save(); agent.model = arg
         console.print(f"model: [bold]{s.model}[/]")
+    elif cmd == "/exclude":
+        sub = parts[1].lower() if len(parts) > 1 else "list"
+        val = " ".join(parts[2:]).strip()
+        if sub == "add" and val:
+            if val not in s.exclude_hosts:
+                s.exclude_hosts.append(val); s.save()
+            console.print(f"[green]exclude +[/] {val}")
+        elif sub in ("rm", "remove") and val:
+            s.exclude_hosts = [h for h in s.exclude_hosts if h != val]; s.save()
+            console.print(f"[green]exclude -[/] {val}")
+        else:
+            console.print(f"excluded: [bold]{s.exclude_hosts}[/]")
+    elif cmd == "/clear":
+        wipe_f = "findings" in arg.lower()
+        conn = db.connect()
+        with conn:
+            nf = conn.execute("DELETE FROM flows").rowcount
+            nfind = conn.execute("DELETE FROM findings").rowcount if wipe_f else 0
+        conn.close()
+        audit.log("clear", flows=nf, findings=nfind)
+        console.print(f"[green]cleared[/] {nf} flows" + (f", {nfind} findings" if wipe_f else ""))
     else:
         console.print(f"[red]unknown command[/] {cmd}  (try /help)")
     return True

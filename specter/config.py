@@ -35,6 +35,17 @@ class Settings:
     # Empty list means "nothing in scope" -> all active actions refused.
     scope_hosts: list[str] = field(default_factory=list)
 
+    # Capture noise filter: flows whose host matches one of these are dropped at
+    # capture time and never stored. Browsers (esp. Firefox/Chrome) and Google
+    # spray background telemetry that would otherwise bury the real target.
+    exclude_hosts: list[str] = field(default_factory=lambda: [
+        "mozilla.org", "mozilla.net", "mozilla.com", "firefox.com",
+        "services.mozilla.com", "detectportal.firefox.com", "mozaws.net",
+        "google.com", "googleapis.com", "gstatic.com", "googleusercontent.com",
+        "gvt1.com", "gvt2.com", "google-analytics.com", "doubleclick.net",
+        "safebrowsing.googleapis.com", "clients2.google.com",
+    ])
+
     # Require human approval before any active (state-touching) action.
     require_approval: bool = True
 

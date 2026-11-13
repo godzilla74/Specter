@@ -88,6 +88,9 @@
   <div class="ctl"><span>scope:</span><span id="scopeChips"></span>
     <input type="text" id="scopeIn" placeholder="add host" style="width:120px"/>
     <button onclick="addScope()">+</button></div>
+  <div class="ctl"><span>exclude:</span><span id="exclChips"></span>
+    <input type="text" id="exclIn" placeholder="noise host" style="width:110px"/>
+    <button onclick="addExcl()">+</button></div>
   <div class="ctl"><span>session:</span>
     <input type="text" id="sessIn" placeholder="admin/user/anon" style="width:120px"/>
     <button onclick="setLabel()">set</button></div>
@@ -113,6 +116,8 @@
       <div class="tab active" data-p="traffic" onclick="tab('traffic')">Traffic <span id="flowCount" class="kv"></span></div>
       <div class="tab" data-p="findings" onclick="tab('findings')">Findings <span id="findCount" class="kv"></span></div>
       <div class="tab" data-p="detail" onclick="tab('detail')">Detail</div>
+      <div style="flex:1"></div>
+      <button class="ghost" style="margin:4px 8px" onclick="clearTraffic()">Clear traffic</button>
     </div>
     <div class="pane active" id="pane-traffic">
       <table><thead><tr><th>#</th><th>sess</th><th>method</th><th>host</th><th>path</th><th>status</th><th>len</th></tr></thead>
@@ -172,7 +177,7 @@ function tab(p){document.querySelectorAll('.tab').forEach(t=>t.classList.toggle(
   document.querySelectorAll('.pane').forEach(x=>x.classList.remove('active'));$('pane-'+p).classList.add('active');}
 
 async function loadState(){state=await (await fetch('/api/state')).json();
-  renderScope();$('sessIn').value=state.active_session||'';$('modelTag').textContent=state.model;
+  renderScope();renderExcl();$('sessIn').value=state.active_session||'';$('modelTag').textContent=state.model;
   const t=$('apprToggle');t.textContent=state.require_approval?'ON':'OFF';
   t.className='toggle '+(state.require_approval?'on':'off');}
 function renderScope(){$('scopeChips').innerHTML=(state.scope||[]).map(h=>
@@ -180,6 +185,14 @@ function renderScope(){$('scopeChips').innerHTML=(state.scope||[]).map(h=>
   ||'<span class="kv">empty (active actions refused)</span>';}
 async function addScope(){const h=$('scopeIn').value.trim();if(!h)return;
   state=await post('/api/scope',{action:'add',host:h});$('scopeIn').value='';loadState();}
+function renderExcl(){$('exclChips').innerHTML=(state.exclude||[]).map(h=>
+  `<span class="chip"><b>${h}</b><span class="x" onclick="rmExcl('${h}')">\u2715</span></span>`).join('')
+  ||'<span class="kv">none</span>';}
+async function addExcl(){const h=$('exclIn').value.trim();if(!h)return;
+  await post('/api/exclude',{action:'add',host:h});$('exclIn').value='';loadState();}
+async function rmExcl(h){await post('/api/exclude',{action:'rm',host:h});loadState();}
+async function clearTraffic(){if(!confirm('Clear all captured traffic? (findings are kept)'))return;
+  await post('/api/clear',{findings:false});refreshFlows();}
 async function rmScope(h){await post('/api/scope',{action:'rm',host:h});loadState();}
 async function toggleApproval(){await post('/api/approval',{require_approval:!state.require_approval});loadState();}
 async function setLabel(){await post('/api/session_label',{label:$('sessIn').value.trim()||'none'});loadState();}
