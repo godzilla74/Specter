@@ -36,25 +36,26 @@ scope, and records the evidence as a finding.
 
 ```bash
 pip install -r requirements.txt
-python specter.py                     # first run generates the Specter CA
+python specter.py                     # web UI at http://127.0.0.1:8777
 ```
 
-In the Specter prompt:
+First launch generates the Specter CA. In the UI:
 
-```
-/ca                                   # install/trust the Specter CA for HTTPS
-/scope add juice-shop.local           # nothing is active-testable until you do this
-/proxy                                # prints the mitmdump command to run in another terminal
-/session admin                        # label captured traffic as the 'admin' context
-```
+1. Click **CA cert** and run the one-line command to trust it.
+2. Click **Start proxy**, copy the command, run it in a second terminal.
+3. Point your browser's proxy at `127.0.0.1:8080`.
+4. Add your target to **scope** (nothing is active-testable until you do).
+5. Set a **session** label (admin / user / anon) and browse the target.
 
-Then start the proxy (second terminal), point your browser's proxy at
-`127.0.0.1:8080`, browse the target, and come back to Specter:
+Then just talk in the chat:
 
-```
-specter> map the attack surface
-specter> anything that looks like an IDOR? diff it across my sessions
-```
+> map the attack surface
+> anything that looks like an IDOR? diff it across my sessions
+
+Active actions raise an approval modal before anything is sent. Captured
+traffic and findings update live on the right.
+
+Terminal-only mode is still there: `python specter.py --cli`
 
 ### Practice targets
 

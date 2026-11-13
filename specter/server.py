@@ -1,0 +1,208 @@
+"""Specter local web server: the UI backend.
+
+Wraps the same Agent and tools the CLI uses. The browser is the UI; everything
+runs locally. Chat and approvals flow over a WebSocket so an active action can
+raise a modal and block until you decide. Traffic and findings are polled over
+REST.
+
+Run:  python specter.py --web      (or: uvicorn specter.server:app)
+"""
+from __future__ import annotations
+
+import asyncio
+import threading
+from pathlib import Path
+from uuid import uuid4
+
+from fastapi import FastAPI, WebSocket, WebSocketDisconnect
+from fastapi.responses import HTMLResponse, JSONResponse
+from pydantic import BaseModel
+
+from . import audit, ca, config, db
+from .agent import Agent
+from .tools import ToolContext, list_findings
+
+STATIC = Path(__file__).parent / "static"
+SETTINGS = config.Settings.load()
+
+app = FastAPI(title="Specter")
+
+
+@app.on_event("startup")
+def _startup() -> None:
+    db.init()
+    ca.ensure()
+
+
+# ---------- REST ----------
+
+@app.get("/", response_class=HTMLResponse)
+def index() -> str:
+    return (STATIC / "index.html").read_text()
+
+
+@app.get("/api/state")
+def state() -> dict:
+    return {
+        "scope": SETTINGS.scope_hosts,
+        "require_approval": SETTINGS.require_approval,
+        "model": SETTINGS.model,
+        "proxy": f"{config.PROXY_HOST}:{config.PROXY_PORT}",
+        "active_session": _read_label(),
+        "proxy_cmd": (f"mitmdump -s specter/capture.py --set confdir='{ca.CA_DIR}' "
+                      f"--listen-host {config.PROXY_HOST} -p {config.PROXY_PORT}"),
+    }
+
+
+class ScopeBody(BaseModel):
+    action: str  # add | rm
+    host: str
+
+
+@app.post("/api/scope")
+def scope_edit(body: ScopeBody) -> dict:
+    if body.action == "add" and body.host and body.host not in SETTINGS.scope_hosts:
+        SETTINGS.scope_hosts.append(body.host)
+        audit.log("scope_add", host=body.host)
+    elif body.action == "rm":
+        SETTINGS.scope_hosts = [h for h in SETTINGS.scope_hosts if h != body.host]
+        audit.log("scope_rm", host=body.host)
+    SETTINGS.save()
+    return {"scope": SETTINGS.scope_hosts}
+
+
+class ApprovalBody(BaseModel):
+    require_approval: bool
+
+
+@app.post("/api/approval")
+def approval_edit(body: ApprovalBody) -> dict:
+    SETTINGS.require_approval = body.require_approval
+    SETTINGS.save()
+    return {"require_approval": SETTINGS.require_approval}
+
+
+class LabelBody(BaseModel):
+    label: str
+
+
+def _read_label() -> str:
+    f = config.DATA_DIR / "active_session"
+    try:
+        return f.read_text().strip()
+    except Exception:
+        return ""
+
+
+@app.post("/api/session_label")
+def session_label(body: LabelBody) -> dict:
+    lbl = "" if body.label.lower() == "none" else body.label
+    (config.DATA_DIR / "active_session").write_text(lbl)
+    return {"active_session": lbl}
+
+
+@app.get("/api/flows")
+def flows(limit: int = 200) -> dict:
+    rows = db.query(
+        "SELECT id,ts,session,method,host,path,status,resp_len,source "
+        "FROM flows ORDER BY id DESC LIMIT ?", (limit,))
+    return {"flows": [dict(r) for r in rows]}
+
+
+@app.get("/api/flow/{flow_id}")
+def flow_detail(flow_id: int) -> JSONResponse:
+    ctx = ToolContext(settings=SETTINGS)
+    from .tools import get_flow, passive_scan
+    detail = get_flow(ctx, flow_id, body_chars=4000)
+    scan = passive_scan(ctx, flow_id)
+    return JSONResponse({"detail": detail, "scan": scan})
+
+
+@app.get("/api/findings")
+def findings() -> dict:
+    return list_findings(ToolContext(settings=SETTINGS))
+
+
+@app.get("/api/ca")
+def ca_info() -> dict:
+    info = ca.ensure()
+    return {"info": info, "instructions": ca.install_instructions()}
+
+
+@app.get("/api/audit")
+def audit_tail(n: int = 50) -> dict:
+    return {"events": audit.tail(n)}
+
+
+# ---------- WebSocket: chat + approval ----------
+
+@app.websocket("/ws")
+async def ws(websocket: WebSocket) -> None:
+    await websocket.accept()
+    loop = asyncio.get_running_loop()
+    outq: asyncio.Queue = asyncio.Queue()
+    pending: dict[str, dict] = {}
+    busy = {"on": False}
+
+    def approve(summary: str, detail: str) -> bool:
+        # called from the agent's executor thread; block until UI replies
+        rid = uuid4().hex
+        ev = threading.Event()
+        pending[rid] = {"event": ev, "result": False}
+        loop.call_soon_threadsafe(outq.put_nowait, {
+            "type": "approval_request", "id": rid,
+            "summary": summary, "detail": detail})
+        ev.wait()
+        return pending.pop(rid)["result"]
+
+    def on_tool(name: str, args: dict) -> None:
+        preview = {k: (f"[{len(v)} items]" if isinstance(v, list) else v)
+                   for k, v in args.items()}
+        loop.call_soon_threadsafe(outq.put_nowait, {
+            "type": "tool", "name": name, "args": preview})
+
+    ctx = ToolContext(settings=SETTINGS, approve=approve)
+    agent = Agent(ctx)
+
+    async def sender() -> None:
+        while True:
+            msg = await outq.get()
+            await websocket.send_json(msg)
+
+    async def run_turn(text: str) -> None:
+        busy["on"] = True
+        try:
+            result = await loop.run_in_executor(None, lambda: agent.chat(text, on_tool=on_tool))
+            await outq.put({"type": "assistant", "text": result})
+        except Exception as e:
+            await outq.put({"type": "error", "text": f"{type(e).__name__}: {e}"})
+        finally:
+            busy["on"] = False
+
+    sender_task = asyncio.create_task(sender())
+    try:
+        while True:
+            data = await websocket.receive_json()
+            t = data.get("type")
+            if t == "chat":
+                if busy["on"]:
+                    await outq.put({"type": "error", "text": "still working on the previous message"})
+                else:
+                    asyncio.create_task(run_turn(data.get("text", "")))
+            elif t == "approval_response":
+                p = pending.get(data.get("id"))
+                if p:
+                    p["result"] = bool(data.get("approved"))
+                    p["event"].set()
+    except WebSocketDisconnect:
+        pass
+    finally:
+        sender_task.cancel()
+        # release any blocked approvals so the executor thread can exit
+        for p in pending.values():
+            p["event"].set()
+
+
+def serve(host: str = "127.0.0.1", port: int = 8777) -> None:
+    import uvicorn
+    uvicorn.run(app, host=host, port=port, log_level="info")
