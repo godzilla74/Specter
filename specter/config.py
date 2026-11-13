@@ -44,6 +44,7 @@ class Settings:
         "google.com", "googleapis.com", "gstatic.com", "googleusercontent.com",
         "gvt1.com", "gvt2.com", "google-analytics.com", "doubleclick.net",
         "safebrowsing.googleapis.com", "clients2.google.com",
+        "firefox-portal-detection.com", "mozilla-ohttp.fastly-edge.com",
     ])
 
     # Require human approval before any active (state-touching) action.
