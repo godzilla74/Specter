@@ -50,6 +50,9 @@ class Settings:
     # Require human approval before any active (state-touching) action.
     require_approval: bool = True
 
+    # Auto-triage: passively scan new flows and raise high-signal findings.
+    auto_triage: bool = False
+
     # HTTP methods considered "safe" for replay without extra warning.
     safe_methods: list[str] = field(default_factory=lambda: ["GET", "HEAD", "OPTIONS"])
 

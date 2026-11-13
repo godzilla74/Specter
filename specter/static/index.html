@@ -80,6 +80,13 @@
   .detail h4{margin:12px 0 4px;color:var(--accent);font-size:12px;text-transform:uppercase;letter-spacing:.5px}
   .dot{width:7px;height:7px;border-radius:50%;display:inline-block;margin-right:5px}
   .dot.ok{background:var(--green)} .dot.no{background:var(--red)}
+  .ctxmenu{position:fixed;z-index:80;background:var(--panel);border:1px solid var(--line);
+    border-radius:8px;padding:4px;min-width:200px;box-shadow:0 8px 24px rgba(0,0,0,.5);display:none}
+  .ctxmenu.show{display:block}
+  .ctxmenu button{display:block;width:100%;text-align:left;background:transparent;border:none;
+    padding:7px 10px;border-radius:5px;color:var(--txt);font-size:13px}
+  .ctxmenu button:hover{background:var(--panel2)}
+  .ctxmenu .sepr{height:1px;background:var(--line);margin:4px 0}
 </style>
 </head>
 <body>
@@ -93,6 +100,8 @@
     <button onclick="setLabel()">set</button></div>
   <div class="ctl"><span>approval</span>
     <span id="apprToggle" class="toggle" onclick="toggleApproval()">...</span></div>
+  <div class="ctl"><span>auto-triage</span>
+    <span id="triToggle" class="toggle" onclick="toggleTriage()">...</span></div>
   <div class="ctl"><span id="connDot" class="dot no"></span><span id="connTxt">connecting</span></div>
   <div style="flex:1"></div>
   <button class="ghost" onclick="openExcl()">Excludes <span id="exclCount" class="kv"></span></button>
@@ -190,7 +199,9 @@ function tab(p){document.querySelectorAll('.tab').forEach(t=>t.classList.toggle(
 async function loadState(){state=await (await fetch('/api/state')).json();
   renderScope();renderExcl();$('sessIn').value=state.active_session||'';$('modelTag').textContent=state.model;
   const t=$('apprToggle');t.textContent=state.require_approval?'ON':'OFF';
-  t.className='toggle '+(state.require_approval?'on':'off');}
+  t.className='toggle '+(state.require_approval?'on':'off');
+  const tr=$('triToggle');tr.textContent=state.auto_triage?'ON':'OFF';
+  tr.className='toggle '+(state.auto_triage?'on':'off');}
 function renderScope(){$('scopeChips').innerHTML=(state.scope||[]).map(h=>
   `<span class="chip"><b>${h}</b><span class="x" onclick="rmScope('${h}')">✕</span></span>`).join('')
   ||'<span class="kv">empty (active actions refused)</span>';}
@@ -209,6 +220,7 @@ async function clearTraffic(){if(!confirm('Clear all captured traffic? (findings
   await post('/api/clear',{findings:false});refreshFlows();}
 async function rmScope(h){await post('/api/scope',{action:'rm',host:h});loadState();}
 async function toggleApproval(){await post('/api/approval',{require_approval:!state.require_approval});loadState();}
+async function toggleTriage(){await post('/api/auto_triage',{on:!state.auto_triage});loadState();}
 async function setLabel(){await post('/api/session_label',{label:$('sessIn').value.trim()||'none'});loadState();}
 async function post(u,b){return (await fetch(u,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(b)})).json();}
 
@@ -216,7 +228,7 @@ async function refreshFlows(){const d=await (await fetch('/api/flows')).json();
   $('flowCount').textContent=d.flows.length;
   $('flowRows').innerHTML=d.flows.map(f=>{
     const sc=f.status?('st'+String(f.status)[0]):'';
-    return `<tr onclick="openFlow(${f.id})"><td>${f.id}</td><td class="kv">${f.session||''}</td>
+    return `<tr onclick="openFlow(${f.id})" oncontextmenu="showCtx(event,${f.id},'${f.method}','${f.host}','${(f.path||'').replace(/'/g,"")}')"><td>${f.id}</td><td class="kv">${f.session||''}</td>
       <td class="meth">${f.method}</td><td>${f.host}</td><td class="path">${f.path}</td>
       <td class="${sc}">${f.status||''}</td><td class="kv">${f.resp_len??''}</td></tr>`;}).join('');}
 async function refreshFindings(){const d=await (await fetch('/api/findings')).json();
@@ -252,8 +264,33 @@ function openProxy(){$('infoTitle').textContent='Start the capturing proxy';
     '\n\n3) Trust the Specter CA (CA cert button). Then browse your target.';
   $('infoOv').classList.add('show');}
 
+let ctxFlow=null;
+function showCtx(e,id,method,host,path){e.preventDefault();ctxFlow={id,method,host,path};
+  const m=$('ctxMenu');m.style.left=Math.min(e.clientX,window.innerWidth-220)+'px';
+  m.style.top=Math.min(e.clientY,window.innerHeight-260)+'px';m.classList.add('show');}
+document.addEventListener('click',()=>$('ctxMenu').classList.remove('show'));
+async function ctxAct(a){const f=ctxFlow;$('ctxMenu').classList.remove('show');if(!f)return;
+  if(a==='ask'){chatSend(`Look at flow #${f.id} (${f.method} ${f.host}${f.path}). What should I test here and why?`);}
+  else if(a==='diff'){chatSend(`Run a multi-session diff on flow #${f.id} (${f.method} ${f.host}${f.path}) to check for broken access control.`);}
+  else if(a==='replay'){chatSend(`Replay flow #${f.id} and tell me what changed.`);}
+  else if(a==='scan'||a==='detail'){openFlow(f.id);}
+  else if(a==='scope'){await post('/api/scope',{action:'add',host:f.host});loadState();}
+  else if(a==='exclude'){await post('/api/exclude',{action:'add',host:f.host});loadState();}}
+function chatSend(text){if(!ws||ws.readyState!==1){addMsg('err','not connected to agent');return;}
+  addMsg('user',text);ws.send(JSON.stringify({type:'chat',text}));tab('detail');}
 connect();loadState();refreshFlows();refreshFindings();
-setInterval(()=>{refreshFlows();refreshFindings();},3500);
+setInterval(async()=>{if(state.auto_triage){try{await post('/api/triage',{});}catch(e){}}refreshFlows();refreshFindings();},3500);
 </script>
+<div class="ctxmenu" id="ctxMenu">
+  <button onclick="ctxAct('ask')">Ask agent about this</button>
+  <button onclick="ctxAct('diff')">Diff across sessions (authz)</button>
+  <button onclick="ctxAct('replay')">Replay this request</button>
+  <div class="sepr"></div>
+  <button onclick="ctxAct('scan')">Run passive scan</button>
+  <button onclick="ctxAct('detail')">Open detail</button>
+  <div class="sepr"></div>
+  <button onclick="ctxAct('scope')">Add host to scope</button>
+  <button onclick="ctxAct('exclude')">Exclude this host</button>
+</div>
 </body>
 </html>

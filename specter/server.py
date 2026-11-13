@@ -47,6 +47,7 @@ def state() -> dict:
         "scope": SETTINGS.scope_hosts,
         "exclude": SETTINGS.exclude_hosts,
         "require_approval": SETTINGS.require_approval,
+        "auto_triage": SETTINGS.auto_triage,
         "model": SETTINGS.model,
         "proxy": f"{config.PROXY_HOST}:{config.PROXY_PORT}",
         "active_session": _read_label(),
@@ -116,6 +117,53 @@ def approval_edit(body: ApprovalBody) -> dict:
     SETTINGS.require_approval = body.require_approval
     SETTINGS.save()
     return {"require_approval": SETTINGS.require_approval}
+
+
+class AutoTriageBody(BaseModel):
+    on: bool
+
+
+@app.post("/api/auto_triage")
+def auto_triage_toggle(body: AutoTriageBody) -> dict:
+    SETTINGS.auto_triage = body.on
+    SETTINGS.save()
+    return {"auto_triage": SETTINGS.auto_triage}
+
+
+# incremental: only scan flows we have not seen yet this process
+_last_triaged = {"id": 0}
+
+
+@app.post("/api/triage")
+def triage() -> dict:
+    import re
+    from .tools import passive_scan, add_finding
+    ctx = ToolContext(settings=SETTINGS)
+    existing = {r["title"] for r in db.query("SELECT title FROM findings")}
+    rows = db.query("SELECT id,host,path,method FROM flows WHERE id > ? ORDER BY id",
+                    (_last_triaged["id"],))
+    created = 0
+    for r in rows:
+        _last_triaged["id"] = max(_last_triaged["id"], r["id"])
+        scan = passive_scan(ctx, r["id"])
+        for iss in scan.get("issues", []):
+            if iss["category"] not in ("secret", "reflection"):
+                continue  # skip ubiquitous header/cookie noise in auto mode
+            sev = "high" if iss["category"] == "secret" else "medium"
+            title = f"{iss['category']}: {iss['detail']} [{r['host']}{r['path']}]"
+            if title in existing:
+                continue
+            add_finding(ctx, title=title, severity=sev, category=iss["category"],
+                        flow_id=r["id"], notes="auto-triage")
+            existing.add(title); created += 1
+        if re.search(r"/\d+(?:/|$)", r["path"]):
+            title = f"idor-candidate: {r['method']} {r['host']}{r['path']}"
+            if title not in existing:
+                add_finding(ctx, title=title, severity="low", category="idor",
+                            flow_id=r["id"],
+                            notes="auto-triage: numeric id in path; test access control across sessions")
+                existing.add(title); created += 1
+    return {"created": created}
 
 
 class LabelBody(BaseModel):
