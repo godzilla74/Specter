@@ -88,9 +88,6 @@
   <div class="ctl"><span>scope:</span><span id="scopeChips"></span>
     <input type="text" id="scopeIn" placeholder="add host" style="width:120px"/>
     <button onclick="addScope()">+</button></div>
-  <div class="ctl"><span>exclude:</span><span id="exclChips"></span>
-    <input type="text" id="exclIn" placeholder="noise host" style="width:110px"/>
-    <button onclick="addExcl()">+</button></div>
   <div class="ctl"><span>session:</span>
     <input type="text" id="sessIn" placeholder="admin/user/anon" style="width:120px"/>
     <button onclick="setLabel()">set</button></div>
@@ -98,6 +95,7 @@
     <span id="apprToggle" class="toggle" onclick="toggleApproval()">...</span></div>
   <div class="ctl"><span id="connDot" class="dot no"></span><span id="connTxt">connecting</span></div>
   <div style="flex:1"></div>
+  <button class="ghost" onclick="openExcl()">Excludes <span id="exclCount" class="kv"></span></button>
   <button class="ghost" onclick="openCA()">CA cert</button>
   <button class="ghost" onclick="openProxy()">Start proxy</button>
   <span class="kv" id="modelTag"></span>
@@ -145,6 +143,19 @@
     <div class="row"><button onclick="document.getElementById('infoOv').classList.remove('show')">Close</button></div></div>
 </div>
 
+<div class="overlay" id="exclOv" onclick="if(event.target===this)this.classList.remove('show')">
+  <div class="modal">
+    <h3 style="color:var(--accent)">Excluded hosts</h3>
+    <div class="kv" style="margin-bottom:10px">Dropped at capture (telemetry / background noise). Suffix match, so <b>google.com</b> also drops <b>www.google.com</b>. Applies to new traffic; use Clear to drop what's already captured.</div>
+    <div style="display:flex;gap:8px;margin-bottom:12px">
+      <input type="text" id="exclIn" placeholder="host to exclude, e.g. analytics.example.com" style="flex:1"/>
+      <button class="primary" onclick="addExcl()">Add</button>
+    </div>
+    <div id="exclList"></div>
+    <div class="row"><button onclick="document.getElementById('exclOv').classList.remove('show')">Close</button></div>
+  </div>
+</div>
+
 <script>
 let ws, state={}, curApproval=null;
 const $=id=>document.getElementById(id);
@@ -185,12 +196,15 @@ function renderScope(){$('scopeChips').innerHTML=(state.scope||[]).map(h=>
   ||'<span class="kv">empty (active actions refused)</span>';}
 async function addScope(){const h=$('scopeIn').value.trim();if(!h)return;
   state=await post('/api/scope',{action:'add',host:h});$('scopeIn').value='';loadState();}
-function renderExcl(){$('exclChips').innerHTML=(state.exclude||[]).map(h=>
-  `<span class="chip"><b>${h}</b><span class="x" onclick="rmExcl('${h}')">\u2715</span></span>`).join('')
-  ||'<span class="kv">none</span>';}
+function renderExcl(){const n=(state.exclude||[]).length;$('exclCount').textContent=n?('('+n+')'):'';
+  const el=$('exclList');if(!el)return;
+  el.innerHTML=(state.exclude||[]).map(h=>
+    `<span class="chip" style="margin:3px 4px"><b>${h}</b><span class="x" onclick="rmExcl('${h}')">\u2715</span></span>`).join('')
+    ||'<span class="kv">none</span>';}
+function openExcl(){renderExcl();$('exclOv').classList.add('show');}
 async function addExcl(){const h=$('exclIn').value.trim();if(!h)return;
-  await post('/api/exclude',{action:'add',host:h});$('exclIn').value='';loadState();}
-async function rmExcl(h){await post('/api/exclude',{action:'rm',host:h});loadState();}
+  const r=await post('/api/exclude',{action:'add',host:h});state.exclude=r.exclude;$('exclIn').value='';renderExcl();}
+async function rmExcl(h){const r=await post('/api/exclude',{action:'rm',host:h});state.exclude=r.exclude;renderExcl();}
 async function clearTraffic(){if(!confirm('Clear all captured traffic? (findings are kept)'))return;
   await post('/api/clear',{findings:false});refreshFlows();}
 async function rmScope(h){await post('/api/scope',{action:'rm',host:h});loadState();}
