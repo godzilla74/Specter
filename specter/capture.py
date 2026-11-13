@@ -10,10 +10,16 @@ browsing without restarting the proxy.
 from __future__ import annotations
 
 import json
+import os
+import sys
 import time
 from pathlib import Path
 
-from . import config, db
+# mitmproxy loads this file as a standalone script (no package context), so make
+# the project root importable and use absolute imports. Works both as
+# `mitmdump -s specter/capture.py` and as `from specter import capture`.
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+from specter import config, db
 
 _SESSION_FILE = config.DATA_DIR / "active_session"
 
