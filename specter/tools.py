@@ -19,6 +19,7 @@ from urllib.parse import urlencode, urlsplit, parse_qsl, urljoin
 
 import http.server
 import socket
+from collections import deque
 import threading
 import time as _time
 from . import audit, db, payloads, scope
@@ -668,7 +669,7 @@ def _spider_endpoints(text: str) -> set:
     return out
 
 
-def spider(ctx: ToolContext, start_url: str = "", max_pages: int = 50,
+def spider(ctx: ToolContext, start_url: str = "", max_pages: int = 60,
            depth: int = 2, session: str = "") -> dict:
     """Crawl the app within scope from a start URL, recording discovered requests
     as flows (source=spider) so they feed the attack surface. Follows in-scope
@@ -705,17 +706,37 @@ def spider(ctx: ToolContext, start_url: str = "", max_pages: int = 50,
     if session:
         headers.update(_session_creds(session))
 
+    JS_SCAN_CAP = 40  # how many .js files we may fetch just to mine endpoints
+
+    def _is_js(u: str) -> bool:
+        return u.split("?")[0].lower().endswith(".js")
+
     visited: set = set()
+    queued: set = {start_url}
     found = []
-    queue = [(start_url, 0)]
-    while queue and len(visited) < cap:
-        url, d = queue.pop(0)
+    discovered: set = set()      # all API paths we saw (even if beyond budget)
+    pages_fetched = 0            # HTML pages + API endpoints (limited by cap)
+    js_fetched = 0              # .js files scanned for endpoints (own budget)
+    queue = deque([(start_url, 0)])
+
+    while queue and not (pages_fetched >= cap and js_fetched >= JS_SCAN_CAP):
+        url, d = queue.popleft()
         if url in visited or not scope.in_scope(url, ctx.settings.scope_hosts):
             continue
         if _SPIDER_SKIP.search(url):
             continue
+        js = _is_js(url)
+        # spend the right budget; skip if that budget is used up
+        if js and js_fetched >= JS_SCAN_CAP:
+            continue
+        if not js and pages_fetched >= cap:
+            continue
         visited.add(url)
         res = send("GET", url, headers)
+        if js:
+            js_fetched += 1
+        else:
+            pages_fetched += 1
         if not res.get("ok"):
             found.append({"url": url, "error": res.get("error")})
             continue
@@ -728,28 +749,40 @@ def spider(ctx: ToolContext, start_url: str = "", max_pages: int = 50,
                        resp_headers=json.dumps(list(res["headers"].items())),
                        resp_body=res["body"][:524288], resp_len=res["len"],
                        duration_ms=res["duration_ms"], source="spider")
-        found.append({"url": url, "status": res["status"], "len": res["len"]})
+        if not js:  # only real pages/endpoints are interesting results
+            found.append({"url": url, "status": res["status"], "len": res["len"]})
         ct = next((v for k, v in res["headers"].items() if k.lower() == "content-type"), "")
         body_text = _decode(res["body"])
         if d < depth:
             base_root = f"{sp.scheme}://{sp.hostname}:{sp.port or (443 if sp.scheme == 'https' else 80)}"
-            cand = set()
-            if "html" in ct.lower():
-                cand |= _spider_links(body_text, url)
-            # endpoint paths from any text body (JS bundles are where SPA APIs hide)
-            if "html" in ct.lower() or "javascript" in ct.lower() or "json" in ct.lower() or url.endswith(".js"):
+            # discovered API endpoints -> fetch these FIRST (front of queue)
+            if "html" in ct.lower() or "javascript" in ct.lower() or "json" in ct.lower() or js:
                 for path in _spider_endpoints(body_text):
-                    cand.add(base_root + path)
-            for link in cand:
-                if (link not in visited and scope.in_scope(link, ctx.settings.scope_hosts)
-                        and not _SPIDER_SKIP.search(link)):
-                    queue.append((link, d + 1))
-    audit.log("spider", start=start_url, pages=len(visited), cap=cap)
+                    link = base_root + path
+                    discovered.add(path)
+                    if (link not in queued and link not in visited
+                            and scope.in_scope(link, ctx.settings.scope_hosts)
+                            and not _SPIDER_SKIP.search(link)):
+                        queue.appendleft((link, d + 1))
+                        queued.add(link)
+            # HTML navigation links + .js (to scan) -> back of queue; skip other assets
+            if "html" in ct.lower():
+                for link in _spider_links(body_text, url):
+                    if _SPIDER_ASSET.search(link) and not _is_js(link):
+                        continue  # css/img/font/ico/map add nothing to attack surface
+                    if (link not in queued and link not in visited
+                            and scope.in_scope(link, ctx.settings.scope_hosts)
+                            and not _SPIDER_SKIP.search(link)):
+                        queue.append((link, d + 1))
+                        queued.add(link)
+    audit.log("spider", start=start_url, pages=pages_fetched, js=js_fetched,
+              discovered=len(discovered))
     note = "discovered requests are now in the traffic/attack surface"
     if ignored:
         note = f"ignored out-of-scope start_url '{ignored}'; crawled {start_url} instead. " + note
-    return {"start": start_url, "pages_crawled": len(visited),
-            "capped": len(visited) >= cap, "results": found[:100], "note": note}
+    return {"start": start_url, "pages_crawled": pages_fetched, "js_scanned": js_fetched,
+            "endpoints_found": sorted(discovered)[:100],
+            "results": found[:100], "note": note}
 
 
 # registry: name -> (func, is_active)
