@@ -6,11 +6,57 @@ feeds results back, and returns the model's final text for a given turn.
 from __future__ import annotations
 
 import json
+import re
 
 import ollama
 
 from . import config, schemas
 from .tools import REGISTRY, ToolContext
+
+
+def _extract_json(raw: str) -> dict | None:
+    raw = raw.strip()
+    # strip code fences if present
+    raw = re.sub(r"^```(?:json)?|```$", "", raw, flags=re.I | re.M).strip()
+    try:
+        return json.loads(raw)
+    except Exception:
+        pass
+    # grab the first balanced {...}
+    start = raw.find("{")
+    if start == -1:
+        return None
+    depth = 0
+    for i in range(start, len(raw)):
+        if raw[i] == "{":
+            depth += 1
+        elif raw[i] == "}":
+            depth -= 1
+            if depth == 0:
+                try:
+                    return json.loads(raw[start:i + 1])
+                except Exception:
+                    return None
+    return None
+
+
+def _parse_react(text: str):
+    """Return ('final', answer) | ('action', name, args) | ('action_bad', name) | None."""
+    mfin = re.search(r"(?is)Final Answer:\s*(.+)$", text)
+    mact = re.search(r"(?is)Action:\s*([A-Za-z_][A-Za-z0-9_]*)", text)
+    # Final Answer wins only if it comes without a later Action
+    if mfin and not (mact and mact.start() > mfin.start()):
+        return ("final", mfin.group(1).strip())
+    if mact:
+        name = mact.group(1).strip()
+        mi = re.search(r"(?is)Action Input:\s*(.+)$", text[mact.end():])
+        if not mi:
+            return ("action_bad", name)
+        args = _extract_json(mi.group(1))
+        if args is None:
+            return ("action_bad", name)
+        return ("action", name, args)
+    return None
 
 
 class Agent:
@@ -35,7 +81,21 @@ class Agent:
             return {"error": f"{type(e).__name__}: {e}"}
 
     def chat(self, user_text: str, on_tool=None, max_rounds: int = 20) -> str:
-        """Run one user turn to completion (through any tool calls)."""
+        """Run one user turn to completion. Uses ReAct text protocol when the
+        model lacks native tool-calling (settings.react_mode), else native."""
+        if self.ctx.settings.react_mode:
+            return self._chat_react(user_text, on_tool, max_rounds)
+        try:
+            return self._chat_native(user_text, on_tool, max_rounds)
+        except Exception as e:
+            if "tool" in str(e).lower() and "support" in str(e).lower():
+                # model can't do native tools -> fall back to ReAct for this session
+                self.ctx.settings.react_mode = True
+                return self._chat_react(user_text, on_tool, max_rounds)
+            raise
+
+    def _chat_native(self, user_text: str, on_tool=None, max_rounds: int = 20) -> str:
+        self.messages[0] = {"role": "system", "content": schemas.SYSTEM_PROMPT}
         self.messages.append({"role": "user", "content": user_text})
         model = self.ctx.settings.model or self.model
         seen: dict[str, int] = {}
@@ -82,3 +142,47 @@ class Agent:
                     or "(stopped after many tool calls; no summary produced)")
         except Exception as e:
             return f"(stopped after {max_rounds} tool rounds: {type(e).__name__})"
+
+
+    def _chat_react(self, user_text: str, on_tool=None, max_rounds: int = 20) -> str:
+        self.messages[0] = {"role": "system", "content": schemas.react_system()}
+        self.messages.append({"role": "user", "content": user_text})
+        model = self.ctx.settings.model or self.model
+        seen: dict[str, int] = {}
+        for _ in range(max_rounds):
+            resp = self.client.chat(model=model, messages=self.messages,
+                                    options={"temperature": 0.3})
+            content = resp["message"].get("content", "")
+            self.messages.append({"role": "assistant", "content": content})
+            parsed = _parse_react(content)
+            if parsed is None:
+                return content  # model answered in prose, no action
+            if parsed[0] == "final":
+                return parsed[1]
+            if parsed[0] == "action_bad":
+                self.messages.append({"role": "user", "content":
+                    "Observation: could not parse your Action. Reply with exactly "
+                    "one Action and an 'Action Input:' line of valid one-line JSON, "
+                    "or 'Final Answer:'."})
+                continue
+            _, name, args = parsed
+            if on_tool:
+                on_tool(name, args)
+            sig = name + json.dumps(args, sort_keys=True, default=str)
+            seen[sig] = seen.get(sig, 0) + 1
+            if seen[sig] >= 3:
+                result = {"error": "You already ran this exact call; the result "
+                          "has not changed. Stop repeating it and give a Final Answer."}
+            else:
+                result = self._dispatch(name, args)
+            obs = json.dumps(result, default=str)[:6000]
+            self.messages.append({"role": "user", "content": f"Observation: {obs}"})
+        try:
+            final = self.client.chat(model=model, messages=self.messages + [
+                {"role": "user", "content": "Stop using tools and give your Final Answer now."}],
+                options={"temperature": 0.3})
+            c = final["message"].get("content", "")
+            m = re.search(r"(?is)Final Answer:\s*(.+)$", c)
+            return m.group(1).strip() if m else (c or "(stopped after many tool rounds)")
+        except Exception as e:
+            return f"(stopped after {max_rounds} ReAct rounds: {type(e).__name__})"

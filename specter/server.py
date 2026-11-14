@@ -172,6 +172,7 @@ def state() -> dict:
         "exclude": SETTINGS.exclude_hosts,
         "require_approval": SETTINGS.require_approval,
         "auto_triage": SETTINGS.auto_triage,
+        "react_mode": SETTINGS.react_mode,
         "model": SETTINGS.model,
         "proxy": f"{config.PROXY_HOST}:{config.PROXY_PORT}",
         "active_session": _read_label(),
@@ -263,6 +264,17 @@ def auto_triage_toggle(body: AutoTriageBody) -> dict:
     SETTINGS.auto_triage = body.on
     SETTINGS.save()
     return {"auto_triage": SETTINGS.auto_triage}
+
+
+class ReactBody(BaseModel):
+    on: bool
+
+
+@app.post("/api/react")
+def react_toggle(body: ReactBody) -> dict:
+    SETTINGS.react_mode = body.on
+    SETTINGS.save()
+    return {"react_mode": SETTINGS.react_mode}
 
 
 # incremental: only scan flows we have not seen yet this process

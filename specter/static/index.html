@@ -133,6 +133,8 @@
     <span id="apprToggle" class="toggle" onclick="toggleApproval()">...</span></div>
   <div class="ctl"><span>auto-triage</span>
     <span id="triToggle" class="toggle" onclick="toggleTriage()">...</span></div>
+  <div class="ctl"><span title="Use the text (ReAct) protocol for chat-only models that lack native tool-calling">ReAct</span>
+    <span id="reactToggle" class="toggle" onclick="toggleReact()">...</span></div>
   <div class="ctl"><span id="connDot" class="dot no"></span><span id="connTxt">connecting</span></div>
   <div style="flex:1"></div>
   <button class="ghost" onclick="openSess()">Sessions <span id="sessCount" class="kv"></span></button>
@@ -369,7 +371,9 @@ async function loadState(){state=await (await fetch('/api/state')).json();
   const t=$('apprToggle');t.textContent=state.require_approval?'ON':'OFF';
   t.className='toggle '+(state.require_approval?'on':'off');
   const tr=$('triToggle');tr.textContent=state.auto_triage?'ON':'OFF';
-  tr.className='toggle '+(state.auto_triage?'on':'off');}
+  tr.className='toggle '+(state.auto_triage?'on':'off');
+  const rc=$('reactToggle');rc.textContent=state.react_mode?'ON':'OFF';
+  rc.className='toggle '+(state.react_mode?'on':'off');}
 function renderScope(){$('scopeChips').innerHTML=(state.scope||[]).map(h=>
   `<span class="chip"><b>${h}</b><span class="x" onclick="rmScope('${h}')">✕</span></span>`).join('')
   ||'<span class="kv">empty (active actions refused)</span>';}
@@ -428,6 +432,7 @@ async function clearTraffic(){if(!confirm('Clear all captured traffic? (findings
 async function rmScope(h){await post('/api/scope',{action:'rm',host:h});loadState();}
 async function toggleApproval(){await post('/api/approval',{require_approval:!state.require_approval});loadState();}
 async function toggleTriage(){await post('/api/auto_triage',{on:!state.auto_triage});loadState();}
+async function toggleReact(){await post('/api/react',{on:!state.react_mode});loadState();}
 async function refreshModels(){const d=await (await fetch('/api/models')).json();
   const sel=$('modelSel');const cur=d.current||state.model;
   let opts=d.models||[];if(cur&&!opts.includes(cur))opts=[cur,...opts];

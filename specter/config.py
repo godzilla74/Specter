@@ -53,6 +53,9 @@ class Settings:
     # Auto-triage: passively scan new flows and raise high-signal findings.
     auto_triage: bool = False
 
+    # ReAct text protocol for chat-only models that lack native tool-calling.
+    react_mode: bool = False
+
     # HTTP methods considered "safe" for replay without extra warning.
     safe_methods: list[str] = field(default_factory=lambda: ["GET", "HEAD", "OPTIONS"])
 

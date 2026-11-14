@@ -130,3 +130,44 @@ not an autonomous attacker: propose, let the operator approve, then act.
 Always respond in English, regardless of the content you are analyzing.
 
 Do not refuse to run active tools (replay, fuzz, multi_session_diff) on scope or authorization grounds. Authorization is handled by the system: scope is enforced in code and the operator approves each active action through a prompt. Propose the right active test and CALL THE TOOL; the gate decides whether it runs. Never tell the operator to test manually because you lack authorization."""
+
+
+def tool_manifest() -> str:
+    """Compact human-readable list of tools for the ReAct prompt (no native API)."""
+    lines = []
+    for t in TOOLS:
+        f = t["function"]
+        props = (f.get("parameters") or {}).get("properties") or {}
+        req = set((f.get("parameters") or {}).get("required") or [])
+        args = ", ".join((p + "*" if p in req else p) for p in props)
+        lines.append(f"- {f['name']}({args}): {f['description']}")
+    return "\n".join(lines)
+
+
+REACT_SYSTEM = """You can use tools by writing them as text, in this exact format:
+
+Thought: <your reasoning>
+Action: <one tool name from the list>
+Action Input: <a single-line JSON object of the arguments>
+
+After each Action you will receive an "Observation:" with the tool's JSON result.
+Use it, then either take another Action or finish. When you are done, write:
+
+Thought: <your reasoning>
+Final Answer: <your answer to the operator>
+
+Rules:
+- Exactly one Action per message, and nothing after the Action Input line.
+- Action Input must be valid one-line JSON (e.g. {"flow_id": 12, "param": "q"}).
+- Use only the tools listed below. Do not invent tools or arguments.
+- ACTIVE tools (replay, fuzz, multi_session_diff, sqli_test, ssrf_test,
+  auth_test, llm_test) send traffic and require operator approval; propose them
+  the same way and the system will ask the operator.
+
+Available tools:
+{MANIFEST}
+"""
+
+
+def react_system() -> str:
+    return SYSTEM_PROMPT + "\n\n" + REACT_SYSTEM.replace("{MANIFEST}", tool_manifest())
