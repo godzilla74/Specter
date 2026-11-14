@@ -70,7 +70,8 @@ class Agent:
                  host: str | None = None) -> None:
         self.ctx = ctx
         self.model = model or ctx.settings.model
-        self.client = ollama.Client(host=host or config.OLLAMA_HOST)
+        self.client = ollama.Client(host=host or config.OLLAMA_HOST,
+                                    timeout=config.OLLAMA_TIMEOUT)
         self.messages: list[dict] = [
             {"role": "system", "content": schemas.SYSTEM_PROMPT}
         ]
@@ -93,15 +94,26 @@ class Agent:
     def chat(self, user_text: str, on_tool=None, on_result=None, max_rounds: int = 10) -> str:
         """Run one user turn to completion. Uses ReAct text protocol when the
         model lacks native tool-calling (settings.react_mode), else native."""
-        if self.ctx.settings.react_mode:
-            return self._chat_react(user_text, on_tool, on_result, max_rounds)
         try:
-            return self._chat_native(user_text, on_tool, on_result, max_rounds)
-        except Exception as e:
-            if "tool" in str(e).lower() and "support" in str(e).lower():
-                # model can't do native tools -> fall back to ReAct for this session
-                self.ctx.settings.react_mode = True
+            if self.ctx.settings.react_mode:
                 return self._chat_react(user_text, on_tool, on_result, max_rounds)
+            try:
+                return self._chat_native(user_text, on_tool, on_result, max_rounds)
+            except Exception as e:
+                if "tool" in str(e).lower() and "support" in str(e).lower():
+                    # model can't do native tools -> fall back to ReAct for this session
+                    self.ctx.settings.react_mode = True
+                    return self._chat_react(user_text, on_tool, on_result, max_rounds)
+                raise
+        except Exception as e:
+            en = type(e).__name__.lower()
+            if "timeout" in en or "timeout" in str(e).lower():
+                t = int(config.OLLAMA_TIMEOUT)
+                _log.debug("llm timeout after %ss: %s", t, e)
+                return (f"The model '{self.ctx.settings.model}' did not respond within "
+                        f"{t}s. It is likely too large/slow for this machine (running on "
+                        f"CPU or swapping) or Ollama is stuck. Try a smaller/faster model, "
+                        f"check `ollama ps`, or raise SPECTER_LLM_TIMEOUT.")
             raise
 
     def _chat_native(self, user_text: str, on_tool=None, on_result=None, max_rounds: int = 10) -> str:

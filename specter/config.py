@@ -25,6 +25,8 @@ PROXY_PORT = int(os.environ.get("SPECTER_PROXY_PORT", "8080"))
 # Ollama
 OLLAMA_HOST = os.environ.get("OLLAMA_HOST", "http://127.0.0.1:11434")
 OLLAMA_MODEL = os.environ.get("SPECTER_MODEL", "qwen2.5:14b")
+# seconds to wait for a single model inference before giving up
+OLLAMA_TIMEOUT = float(os.environ.get("SPECTER_LLM_TIMEOUT", "240"))
 
 
 @dataclass
