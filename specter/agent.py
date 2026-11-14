@@ -85,7 +85,7 @@ class Agent:
             # scope/approval refusals and bad args all surface here as data
             return {"error": f"{type(e).__name__}: {e}"}
 
-    def chat(self, user_text: str, on_tool=None, on_result=None, max_rounds: int = 20) -> str:
+    def chat(self, user_text: str, on_tool=None, on_result=None, max_rounds: int = 10) -> str:
         """Run one user turn to completion. Uses ReAct text protocol when the
         model lacks native tool-calling (settings.react_mode), else native."""
         if self.ctx.settings.react_mode:
@@ -99,11 +99,12 @@ class Agent:
                 return self._chat_react(user_text, on_tool, on_result, max_rounds)
             raise
 
-    def _chat_native(self, user_text: str, on_tool=None, on_result=None, max_rounds: int = 20) -> str:
+    def _chat_native(self, user_text: str, on_tool=None, on_result=None, max_rounds: int = 10) -> str:
         self.messages[0] = {"role": "system", "content": schemas.SYSTEM_PROMPT}
         self.messages.append({"role": "user", "content": user_text})
         model = self.ctx.settings.model or self.model
         seen: dict[str, int] = {}
+        stop = False
         for _ in range(max_rounds):
             resp = self.client.chat(model=model, messages=self.messages,
                                     tools=schemas.TOOLS,
@@ -122,25 +123,22 @@ class Agent:
                         args = json.loads(args)
                     except Exception:
                         args = {}
-                if on_tool:
-                    on_tool(name, args)
                 sig = name + json.dumps(args, sort_keys=True, default=str)
                 seen[sig] = seen.get(sig, 0) + 1
-                if seen[sig] >= 3:
-                    # model is stuck repeating the same call; feed it back a nudge
-                    result = {"error": "You already called this with identical "
-                              "arguments and the result has not changed. Stop "
-                              "repeating it. If a tool returned an error (e.g. no "
-                              "sessions defined), tell the operator what is needed "
-                              "instead of retrying. Otherwise summarize your findings."}
-                else:
-                    result = self._dispatch(name, args)
+                if seen[sig] >= 2:
+                    stop = True
+                    break  # repeating the same call -> stop and summarize
+                if on_tool:
+                    on_tool(name, args)
+                result = self._dispatch(name, args)
                 if on_result:
                     on_result(name, result)
                 self.messages.append({
                     "role": "tool", "name": name,
                     "content": json.dumps(result, default=str)[:12000],
                 })
+            if stop:
+                break
         # round budget exhausted: force a tools-free summary so the turn still lands
         try:
             final = self.client.chat(model=model, messages=self.messages,
@@ -151,7 +149,7 @@ class Agent:
             return f"(stopped after {max_rounds} tool rounds: {type(e).__name__})"
 
 
-    def _chat_react(self, user_text: str, on_tool=None, on_result=None, max_rounds: int = 20) -> str:
+    def _chat_react(self, user_text: str, on_tool=None, on_result=None, max_rounds: int = 10) -> str:
         self.messages[0] = {"role": "system", "content": schemas.react_system()}
         self.messages.append({"role": "user", "content": user_text})
         model = self.ctx.settings.model or self.model
@@ -173,15 +171,13 @@ class Agent:
                     "or 'Final Answer:'."})
                 continue
             _, name, args = parsed
-            if on_tool:
-                on_tool(name, args)
             sig = name + json.dumps(args, sort_keys=True, default=str)
             seen[sig] = seen.get(sig, 0) + 1
-            if seen[sig] >= 3:
-                result = {"error": "You already ran this exact call; the result "
-                          "has not changed. Stop repeating it and give a Final Answer."}
-            else:
-                result = self._dispatch(name, args)
+            if seen[sig] >= 2:
+                break  # repeating the same call -> stop and summarize what we have
+            if on_tool:
+                on_tool(name, args)
+            result = self._dispatch(name, args)
             if on_result:
                 on_result(name, result)
             obs = json.dumps(result, default=str)[:6000]
