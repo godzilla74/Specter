@@ -209,6 +209,7 @@
     <pre id="apprDetail"></pre>
     <div class="row">
       <button onclick="respond(false)">Deny</button>
+      <button onclick="respondAll()">Approve &amp; stop asking</button>
       <button class="primary" onclick="respond(true)">Approve &amp; send</button>
     </div>
   </div>
@@ -382,6 +383,8 @@ function showApproval(m){curApproval=m.id;$('apprSummary').textContent=m.summary
   $('apprDetail').textContent=m.detail||'(no detail)';$('approveOv').classList.add('show');}
 function respond(ok){if(!curApproval)return;ws.send(JSON.stringify({type:'approval_response',id:curApproval,approved:ok}));
   curApproval=null;$('approveOv').classList.remove('show');}
+async function respondAll(){respond(true);await post('/api/approval',{require_approval:false});
+  addMsg('tool','approval turned off for this session (re-enable with the approval toggle)');loadState();}
 
 function tab(p){document.querySelectorAll('.tab').forEach(t=>t.classList.toggle('active',t.dataset.p===p));
   document.querySelectorAll('.pane').forEach(x=>x.classList.remove('active'));$('pane-'+p).classList.add('active');}
