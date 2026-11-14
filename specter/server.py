@@ -18,7 +18,7 @@ from fastapi import FastAPI, WebSocket, WebSocketDisconnect
 from fastapi.responses import HTMLResponse, JSONResponse, Response
 from pydantic import BaseModel
 
-from . import audit, ca, config, db, knowledge, osenv, proxy_ctl, rag, report
+from . import audit, ca, config, db, knowledge, osenv, proxy_ctl, rag, report, wordlist_store
 from .agent import Agent
 from .tools import ToolContext, list_findings
 
@@ -176,6 +176,7 @@ def state() -> dict:
         "spider_depth": SETTINGS.spider_depth,
         "spider_max_pages": SETTINGS.spider_max_pages,
         "model": SETTINGS.model,
+        "seclists_path": SETTINGS.seclists_path,
         "proxy": f"{config.PROXY_HOST}:{config.PROXY_PORT}",
         "active_session": _read_label(),
         "proxy_cmd": (f"mitmdump -s specter/capture.py --set confdir='{ca.CA_DIR}' "
@@ -290,6 +291,26 @@ def spider_config(body: SpiderConfig) -> dict:
         SETTINGS.spider_max_pages = max(1, min(int(body.max_pages), 200))
     SETTINGS.save()
     return {"spider_depth": SETTINGS.spider_depth, "spider_max_pages": SETTINGS.spider_max_pages}
+
+
+@app.get("/api/wordlists")
+def wordlists() -> dict:
+    return wordlist_store.catalog(SETTINGS)
+
+
+class SecListsBody(BaseModel):
+    path: str = ""
+
+
+@app.post("/api/seclists")
+def seclists_set(body: SecListsBody) -> dict:
+    SETTINGS.seclists_path = (body.path or "").strip()
+    SETTINGS.save()
+    audit.log("seclists_path", path=SETTINGS.seclists_path)
+    cat = wordlist_store.catalog(SETTINGS)
+    return {"seclists_path": SETTINGS.seclists_path,
+            "resolved_root": cat["seclists_root"],
+            "seclists_count": len(cat["seclists"])}
 
 
 # incremental: only scan flows we have not seen yet this process

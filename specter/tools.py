@@ -22,7 +22,7 @@ import socket
 from collections import deque
 import threading
 import time as _time
-from . import audit, db, payloads, scope
+from . import audit, db, payloads, scope, wordlist_store
 from .config import Settings
 from .http_client import send
 
@@ -365,8 +365,13 @@ def fuzz(ctx: ToolContext, flow_id: int, param: str, wordlist: list[str] | None 
     if not rows:
         return {"error": f"no flow {flow_id}"}
     r = rows[0]
+    wl_meta = None
     if not wordlist and wordlist_name:
-        wordlist = payloads.WORDLISTS.get(wordlist_name, [])
+        wordlist, wl_meta = wordlist_store.resolve(
+            wordlist_name, cap=ctx.settings.fuzz_max_requests, settings=ctx.settings)
+        if not wordlist:
+            return {"error": (wl_meta or {}).get("error", f"wordlist '{wordlist_name}' not found"),
+                    "hint": "run list_wordlists to see available names, or set the SecLists path in Settings"}
     wordlist = wordlist or []
     words = list(wordlist)[: ctx.settings.fuzz_max_requests]
     if len(wordlist) > ctx.settings.fuzz_max_requests:
@@ -398,6 +403,7 @@ def fuzz(ctx: ToolContext, flow_id: int, param: str, wordlist: list[str] | None 
     outliers = [x for x in results if x["status"] != cs or x["len"] != cl]
     return {"sent": len(results), "baseline": {"status": cs, "len": cl},
             "wordlist_name": wordlist_name or None,
+            "wordlist_source": (wl_meta or {}).get("path") or (wl_meta or {}).get("source"),
             "outlier_count": len(outliers), "outliers": outliers[:50]}
 
 
@@ -1054,6 +1060,85 @@ def jwt_attack(ctx: ToolContext, token: str = "", flow_id: int = 0,
 
 
 # registry: name -> (func, is_active)
+def list_wordlists(ctx: ToolContext) -> dict:
+    """List wordlists available to fuzz/content_discovery: built-ins, local
+    files, and named SecLists lists if a SecLists path is configured. Passive."""
+    cat = wordlist_store.catalog(ctx.settings)
+    names = ([b["name"] for b in cat["builtin"]]
+             + [l["name"] for l in cat["local"]]
+             + [s_["name"] for s_ in cat["seclists"]])
+    return {"seclists_root": cat["seclists_root"], "names": names, "detail": cat,
+            "note": ("set the SecLists path in Settings to unlock the big lists"
+                     if not cat["seclists_root"] else
+                     "pass any of these names as wordlist_name, or any file path")}
+
+
+def content_discovery(ctx: ToolContext, wordlist_name: str, base_url: str = "",
+                      flow_id: int = 0, extensions: list[str] | None = None) -> dict:
+    """Brute-force paths under an in-scope base URL from a wordlist, recording
+    hits as flows so they feed the attack surface (directory/endpoint
+    discovery). Non-404 responses are treated as hits. Active, scope+approval
+    gated, capped by settings.fuzz_max_requests."""
+    if not base_url and flow_id:
+        rows = db.query("SELECT * FROM flows WHERE id=?", (flow_id,))
+        if rows:
+            r = rows[0]
+            base_url = f"{r['scheme']}://{r['host']}:{r['port']}/"
+    if not base_url:
+        return {"error": "provide base_url or a flow_id to derive it from"}
+    if not scope.in_scope(base_url, ctx.settings.scope_hosts):
+        return {"error": f"{base_url} is not in scope"}
+
+    words, meta = wordlist_store.resolve(
+        wordlist_name, cap=ctx.settings.fuzz_max_requests, settings=ctx.settings)
+    if not words:
+        return {"error": meta.get("error", f"wordlist '{wordlist_name}' not found"),
+                "hint": "run list_wordlists to see available names"}
+
+    exts = [e if e.startswith(".") else "." + e for e in (extensions or [])]
+    sp = urlsplit(base_url)
+    root_url = f"{sp.scheme}://{sp.hostname}:{sp.port or (443 if sp.scheme == 'https' else 80)}"
+    _gate(ctx, root_url, f"Content discovery on {root_url}",
+          f"{len(words)} paths from '{wordlist_name}'"
+          + (f" x{len(exts)} extensions" if exts else ""))
+
+    tried = 0
+    hits = []
+    cap = ctx.settings.fuzz_max_requests
+    for w in words:
+        candidates = [w] + [w + e for e in exts]
+        for c in candidates:
+            if tried >= cap:
+                break
+            tried += 1
+            path = "/" + c.lstrip("/")
+            url = root_url + path
+            res = send("GET", url, {})
+            if not res.get("ok"):
+                continue
+            st = res.get("status", 0)
+            if st and st != 404:
+                sp2 = urlsplit(url)
+                db.insert_flow(session=None, method="GET", scheme=sp2.scheme,
+                               host=sp2.hostname,
+                               port=sp2.port or (443 if sp2.scheme == "https" else 80),
+                               path=sp2.path or "/", query=sp2.query or None,
+                               req_headers=json.dumps([]), req_body=b"",
+                               status=st,
+                               resp_headers=json.dumps(list(res["headers"].items())),
+                               resp_body=res["body"][:524288], resp_len=res["len"],
+                               duration_ms=res["duration_ms"], source="discovery")
+                hits.append({"path": path, "status": st, "len": res.get("len")})
+        if tried >= cap:
+            break
+    audit.log("content_discovery", base=root_url, tried=tried, hits=len(hits))
+    return {"base_url": root_url, "wordlist": wordlist_name,
+            "wordlist_source": meta.get("path") or meta.get("source"),
+            "tried": tried, "capped": tried >= cap,
+            "hit_count": len(hits), "hits": hits[:100],
+            "note": "hits are now in the traffic/attack surface"}
+
+
 REGISTRY = {
     "map_attack_surface": (map_attack_surface, False),
     "search_history": (search_history, False),
@@ -1071,6 +1156,8 @@ REGISTRY = {
     "auth_test": (auth_test, True),
     "llm_test": (llm_test, True),
     "spider": (spider, True),
+    "content_discovery": (content_discovery, True),
+    "list_wordlists": (list_wordlists, False),
     "kb_search": (kb_search, False),
     "jwt_decode": (jwt_decode, False),
     "jwt_attack": (jwt_attack, False),

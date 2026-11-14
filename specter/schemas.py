@@ -49,7 +49,7 @@ TOOLS = [
             "required": ["flow_id"]}}},
     {"type": "function", "function": {
         "name": "fuzz",
-        "description": "Resend a request many times substituting one parameter with each word; returns outliers vs the baseline. Pass either a wordlist array or wordlist_name to use a built-in list (sqli_error, sqli_boolean_true, sqli_boolean_false, traversal, xss, common_dirs). ACTIVE: scope + approval gated, hard-capped.",
+        "description": "Resend a request many times substituting one parameter with each word; returns outliers vs the baseline. Pass a wordlist array, or wordlist_name to load a built-in list, a local list, or a SecLists list by name or file path (call list_wordlists to see names). ACTIVE: scope + approval gated, hard-capped.",
         "parameters": {"type": "object", "properties": {
             "flow_id": {"type": "integer"}, "param": {"type": "string"},
             "wordlist": {"type": "array", "items": {"type": "string"}},
@@ -84,6 +84,19 @@ TOOLS = [
         "description": "Replay a request with no credentials and under each defined session to find missing authentication / broken access control. ACTIVE: scope + approval gated.",
         "parameters": {"type": "object", "properties": {
             "flow_id": {"type": "integer"}}, "required": ["flow_id"]}}},
+    {"type": "function", "function": {
+        "name": "content_discovery",
+        "description": "Brute-force paths under an in-scope base URL from a wordlist (directory/endpoint discovery); non-404 responses are recorded as flows feeding the attack surface. Pass wordlist_name (e.g. 'dirs-common', 'raft-dirs', or a file path) and base_url or flow_id; optional extensions like [\"php\",\"bak\"]. ACTIVE: scope + approval gated, hard-capped.",
+        "parameters": {"type": "object", "properties": {
+            "wordlist_name": {"type": "string"},
+            "base_url": {"type": "string", "description": "in-scope root to probe under; omit if flow_id given"},
+            "flow_id": {"type": "integer", "description": "derive base_url from this flow"},
+            "extensions": {"type": "array", "items": {"type": "string"}}},
+            "required": ["wordlist_name"]}}},
+    {"type": "function", "function": {
+        "name": "list_wordlists",
+        "description": "List wordlists available to fuzz and content_discovery: built-ins, local lists, and named SecLists lists when a SecLists path is configured. Passive.",
+        "parameters": {"type": "object", "properties": {}}}},
     {"type": "function", "function": {
         "name": "spider",
         "description": "Crawl the target app within scope from a start URL (or auto-seeded from captured traffic), recording discovered requests as flows so they feed the attack surface. Follows in-scope links only, skips logout/delete, deduped and capped. Optionally crawl as a named session. ACTIVE: scope + approval gated.",

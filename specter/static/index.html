@@ -153,6 +153,7 @@
   <button class="ghost" onclick="openCA()">CA cert</button>
   <button class="ghost" id="proxyBtn" onclick="toggleProxy()">Proxy: ...</button>
   <button class="ghost" onclick="openKb()">KB <span id="kbCount" class="kv"></span></button>
+  <button class="ghost" onclick="openWordlists()">Wordlists <span id="wlCount" class="kv"></span></button>
   <button class="ghost" onclick="window.open('/api/report','_blank')">Report</button>
   <span class="ctl"><span>model:</span><select id="modelSel" onchange="setModel()" style="max-width:190px"></select></span>
 </header>
@@ -195,6 +196,7 @@
         <label class="kv">max pages <input type="number" id="spMax" min="1" max="200" style="width:70px" onchange="saveSpider()"/></label>
       </div>
       <button onclick="pbRun('Spider the target app within scope to discover more endpoints, then summarize what new endpoints were found. If few endpoints are found, run it again at a higher depth.')">Run</button></div>
+      <div class="card"><h4>Content discovery (wordlist)</h4><p>Brute-force paths from a SecLists wordlist to find hidden endpoints, feeding the attack surface. Set the SecLists path under <b>Wordlists</b> first.</p><button onclick="pbRun('Run content_discovery against the in-scope target using the dirs-common wordlist to find hidden paths, then summarize the non-404 hits. If dirs-common is unavailable, call list_wordlists first and pick an available directory list.')">Run</button></div>
       <div class="card"><h4>Map the attack surface</h4><p>Get an overview of endpoints, params, tech, and IDOR candidates.</p><button onclick="pbRun('Map the attack surface and summarize the most interesting endpoints to test.')">Run</button></div>
       <div class="card"><h4>Broken access control / IDOR</h4><p>Find endpoints with object IDs and check them across your anon/user/admin sessions.</p><button onclick="pbRun('Find endpoints that reference object IDs and run a multi-session diff on the most promising one to check for broken access control. Set up sessions first if needed.')">Run</button></div>
       <div class="card"><h4>Reflected input / XSS</h4><p>Look for request values echoed into responses.</p><button onclick="pbRun('Find parameters whose values are reflected in responses, then run xss_test on each reflected parameter to confirm reflected XSS. Report only XSS results; do not run IDOR, SQLi, or other checks.')">Run</button></div>
@@ -270,6 +272,19 @@
     </div>
     <div class="kv" id="kbSources"></div>
     <div class="row"><button onclick="document.getElementById('kbOv').classList.remove('show')">Close</button></div>
+  </div>
+</div>
+
+<div class="overlay" id="wlOv" onclick="if(event.target===this)this.classList.remove('show')">
+  <div class="modal">
+    <h3 style="color:var(--accent)">Wordlists</h3>
+    <div class="kv" style="margin-bottom:10px">Point Specter at a <b>SecLists</b> checkout (or any folder of <code>.txt</code> wordlists) to use with the fuzzer and content discovery. On WSL use the Linux path, e.g. <code>/home/you/SecLists</code>.</div>
+    <div style="display:flex;gap:8px;margin-bottom:12px">
+      <input type="text" id="seclistsIn" placeholder="/path/to/SecLists" style="flex:1"/>
+      <button class="primary" onclick="saveSeclists()">Save</button>
+    </div>
+    <div id="wlRoot" class="kv" style="margin-bottom:8px"></div>
+    <div id="wlList"></div>
   </div>
 </div>
 
@@ -423,7 +438,7 @@ async function loadState(){state=await (await fetch('/api/state')).json();
   tr.className='toggle '+(state.auto_triage?'on':'off');
   const rc=$('reactToggle');rc.textContent=state.react_mode?'ON':'OFF';
   rc.className='toggle '+(state.react_mode?'on':'off');
-  fillSpider();}
+  fillSpider();refreshWordlists();}
 function renderScope(){$('scopeChips').innerHTML=(state.scope||[]).map(h=>
   `<span class="chip"><b>${h}</b><span class="x" onclick="rmScope('${h}')">✕</span></span>`).join('')
   ||'<span class="kv">empty (active actions refused)</span>';}
@@ -450,6 +465,24 @@ async function refreshKb(){const r=await (await fetch('/api/kb/stats')).json();
   const st=$('kbStats');if(st)st.textContent=`${r.chunks} chunks from ${r.files} file(s) via ${r.model}`;
   const sr=$('kbSources');if(sr)sr.innerHTML=(r.sources||[]).map(s=>`<span class="chip" style="margin:2px 3px">${s}</span>`).join('')||'<span class="kv">empty</span>';}
 function openKb(){refreshKb();$('kbOv').classList.add('show');}
+async function openWordlists(){$('seclistsIn').value=(state.seclists_path||'');await refreshWordlists();$('wlOv').classList.add('show');}
+async function refreshWordlists(){
+  let d;try{d=await (await fetch('/api/wordlists')).json();}catch(e){return;}
+  const n=(d.builtin||[]).length+(d.local||[]).length+(d.seclists||[]).length;
+  $('wlCount').textContent=n?('('+n+')'):'';
+  $('wlRoot').innerHTML=d.seclists_root
+    ? 'SecLists root: <b style="color:var(--cyan)">'+esc(d.seclists_root)+'</b> \u00b7 '+(d.seclists||[]).length+' named lists detected'
+    : 'No SecLists path set. Built-in and local lists still work.';
+  const sec=(d.seclists||[]).map(x=>`<div class="finding"><b>${esc(x.name)}</b> <span class="kv">${esc(x.path||'')}${x.size_kb?(' \u00b7 '+x.size_kb+' KB'):''}</span></div>`).join('');
+  const loc=(d.local||[]).map(x=>`<div class="finding"><b>${esc(x.name)}</b> <span class="kv">local</span></div>`).join('');
+  const bi=(d.builtin||[]).map(x=>`<div class="finding"><b>${esc(x.name)}</b> <span class="kv">built-in \u00b7 ${x.count} entries</span></div>`).join('');
+  $('wlList').innerHTML=(sec?('<div class="kv" style="margin:6px 0">SecLists</div>'+sec):'')
+    +(loc?('<div class="kv" style="margin:6px 0">Local</div>'+loc):'')
+    +('<div class="kv" style="margin:6px 0">Built-in</div>'+bi);}
+async function saveSeclists(){const p=$('seclistsIn').value.trim();
+  const r=await post('/api/seclists',{path:p});state.seclists_path=r.seclists_path;
+  await refreshWordlists();
+  addMsg('tool', r.resolved_root?('SecLists path set: '+r.resolved_root+' ('+r.seclists_count+' named lists)'):'SecLists path cleared or not a directory');}
 async function kbAdd(){const title=$('kbTitle').value.trim(),text=$('kbText').value.trim();
   if(!title||!text){alert('title and text required');return;}
   if(text.length<40||text.split(/\s+/).length<8){

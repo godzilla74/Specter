@@ -28,6 +28,9 @@ OLLAMA_MODEL = os.environ.get("SPECTER_MODEL", "qwen2.5:14b")
 # seconds to wait for a single model inference before giving up
 OLLAMA_TIMEOUT = float(os.environ.get("SPECTER_LLM_TIMEOUT", "240"))
 
+# SecLists / external wordlists root (e.g. a cloned SecLists repo).
+SECLISTS_PATH = os.environ.get("SPECTER_SECLISTS", "")
+
 
 @dataclass
 class Settings:
@@ -67,6 +70,10 @@ class Settings:
 
     # Max requests a single fuzz run may send (belt-and-suspenders rate guard).
     fuzz_max_requests: int = 500
+
+    # Filesystem path to a SecLists checkout (or any wordlist tree). Empty =
+    # autodiscover common locations. Lets the fuzzer/crawler load big lists.
+    seclists_path: str = SECLISTS_PATH
 
     # Model override
     model: str = OLLAMA_MODEL
