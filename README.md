@@ -86,21 +86,19 @@ ollama pull nomic-embed-text
 
 **Recommended: a security-tuned chat model.** General models sometimes refuse
 legitimate pentest prompts or drift off-task. [WhiteRabbitNeo](https://ollama.com/WhiteRabbitNeo)
-(now also "Deep Hat") is tuned for offensive security. Because Specter depends on
-tool-calling, prefer the variants whose base supports it:
+(now also "Deep Hat") is tuned for offensive security. Because Specter's agent drives tools, the model must support tool-calling. Among
+the WhiteRabbitNeo variants, prefer the Llama 3.1 base (native tool-calling):
 
 ```bash
-# best bet for tool-calling (Qwen2.5-Coder base, same family as the default):
-ollama pull WhiteRabbitNeo/WhiteRabbitNeo-2.5-Qwen-2.5-Coder-7B
-# alternative (Llama 3.1 base, native tool-calling):
 ollama pull WhiteRabbitNeo/Llama-3.1-WhiteRabbitNeo-2-8B
 # if you have the RAM (~40GB+):
 ollama pull WhiteRabbitNeo/Llama-3.1-WhiteRabbitNeo-2-70B
 ```
 
-Pick it from the **model dropdown** in the UI. Verify it actually *invokes*
-tools (not just describes them) before trusting it — security fine-tunes can
-weaken tool-calling. A/B it against the general default on a real run.
+Note: `WhiteRabbitNeo-2.5-Qwen-2.5-Coder-7B` is chat-only (no tool-calling) and
+will not drive the agent over the native API. Pick a model from the **dropdown**
+and verify it actually *invokes* tools before trusting it — security fine-tunes
+often weaken or drop tool-calling.
 
 Switch models live in the header, or set a default with `SPECTER_MODEL`. The
 embedding model can be overridden with `SPECTER_EMBED_MODEL`.
