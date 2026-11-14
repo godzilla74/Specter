@@ -236,6 +236,10 @@
   <div class="modal">
     <h3 style="color:var(--accent)">Knowledge base (RAG)</h3>
     <div class="kv" id="kbStats" style="margin-bottom:10px"></div>
+    <div class="explain" style="margin:0 0 10px">
+      <p><b>Add durable, reusable knowledge</b> the agent should reason with: testing methodology, how you confirmed a bug, remediation wording, payloads that worked, app/tech quirks. Keep each note specific and self-contained.</p>
+      <p><b>Don't add:</b> one-off chatter, raw response dumps, secrets or credentials, or client PII. KB content can be retrieved and shown later. Garbage in, garbage out — a small curated KB beats a big noisy one.</p>
+    </div>
     <div style="display:flex;flex-direction:column;gap:6px;margin-bottom:10px">
       <input type="text" id="kbTitle" placeholder="note title (e.g. 'IDOR confirm steps for REST APIs')"/>
       <textarea id="kbText" placeholder="What you want the agent to know: methodology, a payload that worked, remediation wording, a past finding..." style="min-height:120px;background:var(--bg);border:1px solid var(--line);color:var(--txt);border-radius:6px;padding:8px;font:inherit;font-size:13px"></textarea>
@@ -394,6 +398,10 @@ async function refreshKb(){const r=await (await fetch('/api/kb/stats')).json();
 function openKb(){refreshKb();$('kbOv').classList.add('show');}
 async function kbAdd(){const title=$('kbTitle').value.trim(),text=$('kbText').value.trim();
   if(!title||!text){alert('title and text required');return;}
+  if(text.length<40||text.split(/\s+/).length<8){
+    if(!confirm('This note looks thin. Short, low-context entries make retrieval worse. Add it anyway?'))return;}
+  if(/(password|secret|api[_-]?key|authorization:|bearer\s+[a-z0-9._-]{16}|eyJ[a-z0-9._-]{16}|-----BEGIN)/i.test(text)){
+    if(!confirm('This looks like it may contain a secret, token, or credential. KB content can be retrieved and shown later. Add anyway?'))return;}
   const r=await post('/api/kb/add',{title,text});
   if(r.ok){addMsg('tool',`added to KB: ${r.path} (${r.chunks} chunks)`);$('kbTitle').value='';$('kbText').value='';refreshKb();}
   else alert('KB add failed: '+r.error+(r.hint?('\n'+r.hint):''));}
