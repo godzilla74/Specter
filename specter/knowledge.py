@@ -67,6 +67,28 @@ EXPLAIN = {
         "fix": "Allowlist destinations, block internal ranges, and don't let "
                "user input choose server-side request targets.",
     },
+    "prompt-injection": {
+        "what": "The application passes user input to an LLM, and crafted input "
+                "can override the model's instructions (prompt injection).",
+        "why": "An attacker can make the model ignore its rules: leak its system "
+               "prompt or data, take unintended actions, or produce harmful "
+               "output. In agentic apps this can pivot to real actions.",
+        "confirm": "Send input that instructs the model to echo a unique token; "
+                   "if the token comes back, injection worked. Also ask it to "
+                   "repeat its system prompt. llm_test does both.",
+        "fix": "Treat model output as untrusted, separate instructions from data, "
+               "constrain tools/permissions, and add input/output filtering. "
+               "Prompt wording alone is not a reliable defense.",
+    },
+    "llm-endpoint": {
+        "what": "An endpoint that appears to pass user text to an LLM and return "
+                "generated text.",
+        "why": "LLM-backed endpoints are exposed to prompt injection, data "
+               "leakage, and abuse of any tools the model can call.",
+        "confirm": "Run llm_test against the input field to probe for injection "
+                   "and system-prompt leakage.",
+        "fix": "See prompt-injection guidance.",
+    },
     "default": {
         "what": "A potential issue worth a closer look.",
         "why": "Review the request and response to judge impact.",

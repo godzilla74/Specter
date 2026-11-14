@@ -76,6 +76,14 @@ TOOLS = [
         "parameters": {"type": "object", "properties": {
             "flow_id": {"type": "integer"}}, "required": ["flow_id"]}}},
     {"type": "function", "function": {
+        "name": "llm_test",
+        "description": "Test an LLM-backed endpoint for prompt injection and system-prompt leakage. Substitutes a request field with canary-bearing injection payloads; if the canary is echoed back, the model obeyed injected input. Use `field` for the prompt/message field (JSON body, OpenAI-style messages, query, or form). ACTIVE: scope + approval gated.",
+        "parameters": {"type": "object", "properties": {
+            "flow_id": {"type": "integer"},
+            "field": {"type": "string", "description": "the user-input field, e.g. message, prompt, input, q"},
+            "location": {"type": "string", "enum": ["body", "query"]}},
+            "required": ["flow_id"]}}},
+    {"type": "function", "function": {
         "name": "add_finding",
         "description": "Record a confirmed or suspected issue with evidence pointer and severity. Passive.",
         "parameters": {"type": "object", "properties": {
@@ -100,7 +108,8 @@ Your workflow:
 1. Orient with map_attack_surface, then search_history / get_flow / passive_scan.
 2. Form concrete hypotheses (IDOR, broken authz, SSRF, reflection/XSS, secrets, \
 injection) tied to specific flow ids. For active confirmation use the dedicated \
-tools: sqli_test, ssrf_test, auth_test, multi_session_diff, and fuzz (with a \
+tools: sqli_test, ssrf_test, auth_test, llm_test (for AI/LLM-backed endpoints: \
+prompt injection and system-prompt leak), multi_session_diff, and fuzz (with a \
 built-in wordlist_name where useful).
 3. Before any ACTIVE action (replay, fuzz, multi_session_diff) state plainly, in \
 one line, what you are about to send and why; the operator must approve it.

@@ -194,11 +194,34 @@ def triage() -> dict:
     from .tools import passive_scan, add_finding
     ctx = ToolContext(settings=SETTINGS)
     existing = {r["title"] for r in db.query("SELECT title FROM findings")}
-    rows = db.query("SELECT id,host,path,method FROM flows WHERE id > ? ORDER BY id",
+    rows = db.query("SELECT id,host,path,method,query,req_body FROM flows WHERE id > ? ORDER BY id",
                     (_last_triaged["id"],))
     created = 0
+    import json as _json
+    from urllib.parse import parse_qsl as _pq
+    LLM_FIELDS = {"prompt", "message", "messages", "input", "question", "query", "text", "content"}
     for r in rows:
         _last_triaged["id"] = max(_last_triaged["id"], r["id"])
+        # LLM-backed endpoint heuristic
+        fields = set()
+        body = (r["req_body"] or b"")
+        try:
+            btxt = body.decode("utf-8", "replace").strip()
+            if btxt[:1] in ("{", "["):
+                obj = _json.loads(btxt)
+                if isinstance(obj, dict):
+                    fields |= set(obj.keys())
+        except Exception:
+            pass
+        fields |= {k for k, _ in _pq(r["query"] or "")}
+        hit = LLM_FIELDS & {f.lower() for f in fields}
+        if hit:
+            title = f"llm-endpoint: {r['method']} {r['host']}{r['path']} (field: {sorted(hit)[0]})"
+            if title not in existing:
+                add_finding(ctx, title=title, severity="info", category="llm-endpoint",
+                            flow_id=r["id"],
+                            notes=f"looks LLM-backed; run llm_test on field '{sorted(hit)[0]}'")
+                existing.add(title); created += 1
         scan = passive_scan(ctx, r["id"])
         for iss in scan.get("issues", []):
             if iss["category"] not in ("secret", "reflection"):

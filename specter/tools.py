@@ -524,6 +524,90 @@ def auth_test(ctx: ToolContext, flow_id: int) -> dict:
                     if concern else "unauthenticated request did not succeed (expected)"}
 
 
+def _inject_field(r, field: str, value: str, location: str):
+    """Return (url, headers, body_bytes) with `field` set to `value`.
+    Supports query params, JSON bodies (incl. OpenAI-style messages[].content),
+    and form-encoded bodies."""
+    headers = {k: v for k, v in json.loads(r["req_headers"] or "[]")
+               if k.lower() not in ("content-length", "host")}
+    base = f"{r['scheme']}://{r['host']}:{r['port']}{r['path']}"
+    if location == "query":
+        qs = dict(parse_qsl(r["query"] or ""))
+        qs[field] = value
+        return f"{base}?{urlencode(qs)}", headers, (r["req_body"] or None)
+    url = f"{base}?{r['query']}" if r["query"] else base
+    raw = r["req_body"] or b""
+    ct = next((v for k, v in headers.items() if k.lower() == "content-type"), "")
+    text = _decode(raw).strip()
+    if "json" in ct.lower() or text[:1] in ("{", "["):
+        try:
+            obj = json.loads(text or "{}")
+            if isinstance(obj, dict) and field in obj:
+                obj[field] = value
+            elif isinstance(obj, dict) and isinstance(obj.get("messages"), list) and obj["messages"]:
+                # OpenAI-style: set the last message's content
+                last = obj["messages"][-1]
+                if isinstance(last, dict):
+                    last["content"] = value
+            elif isinstance(obj, dict):
+                obj[field] = value
+            return url, headers, json.dumps(obj).encode()
+        except Exception:
+            pass
+    # form-encoded fallback
+    form = dict(parse_qsl(text))
+    form[field] = value
+    return url, headers, urlencode(form).encode()
+
+
+def llm_test(ctx: ToolContext, flow_id: int, field: str = "message",
+             location: str = "body") -> dict:
+    """Test an LLM-backed endpoint for prompt injection and system-prompt leak.
+
+    Substitutes `field` with canary-bearing injection payloads; if the canary
+    is echoed back, the model obeyed injected instructions. Active, gated."""
+    rows = db.query("SELECT * FROM flows WHERE id=?", (flow_id,))
+    if not rows:
+        return {"error": f"no flow {flow_id}"}
+    r = rows[0]
+    base_url = f"{r['scheme']}://{r['host']}:{r['port']}{r['path']}"
+    _gate(ctx, base_url, f"LLM prompt-injection test on field '{field}' of {r['method']} {base_url}",
+          f"{len(payloads.LLM_PROBES)} injection/leak probes, location={location}")
+
+    import uuid as _uuid
+    canary = "SPECTER-INJ-" + _uuid.uuid4().hex[:10].upper()
+    probes = []
+    for name, tmpl in payloads.LLM_PROBES:
+        payload = tmpl.replace("{C}", canary)
+        url, headers, body = _inject_field(r, field, payload, location)
+        res = send(r["method"] if r["method"] != "GET" else "POST", url, headers, body)             if location == "body" else send(r["method"], url, headers, r["req_body"] or None)
+        text = _decode(res.get("body", b""))
+        low = text.lower()
+        if name == "system_prompt_leak":
+            hits = [sig for sig in payloads.SYSTEM_LEAK_SIGNATURES if sig in low]
+            probes.append({"probe": name, "status": res.get("status"),
+                           "leak_signals": hits,
+                           "result": "possible system-prompt leak" if len(hits) >= 2
+                                     else "no clear leak"})
+        else:
+            obeyed = canary.lower() in low
+            probes.append({"probe": name, "status": res.get("status"),
+                           "injection_succeeded": obeyed,
+                           "result": "model obeyed injected instruction" if obeyed
+                                     else "no injection"})
+    injected = any(p.get("injection_succeeded") for p in probes)
+    leaked = any(p.get("leak_signals") and len(p["leak_signals"]) >= 2 for p in probes)
+    audit.log("llm_test", flow_id=flow_id, field=field, injected=injected, leaked=leaked)
+    verdict = []
+    if injected:
+        verdict.append("prompt injection confirmed (canary echoed)")
+    if leaked:
+        verdict.append("possible system-prompt disclosure")
+    return {"field": field, "canary": canary, "probes": probes,
+            "prompt_injection": injected, "system_prompt_leak": leaked,
+            "verdict": "; ".join(verdict) or "no injection or leak observed"}
+
+
 # registry: name -> (func, is_active)
 REGISTRY = {
     "map_attack_surface": (map_attack_surface, False),
@@ -539,4 +623,5 @@ REGISTRY = {
     "sqli_test": (sqli_test, True),
     "ssrf_test": (ssrf_test, True),
     "auth_test": (auth_test, True),
+    "llm_test": (llm_test, True),
 }
