@@ -133,7 +133,7 @@
       <table><thead><tr><th>#</th><th>sess</th><th>method</th><th>host</th><th>path</th><th>status</th><th>len</th></tr></thead>
         <tbody id="flowRows"></tbody></table>
     </div>
-    <div class="pane" id="pane-findings"><div id="findList"></div></div>
+    <div class="pane" id="pane-findings"><div style="padding:6px 10px;border-bottom:1px solid var(--line);display:flex;justify-content:flex-end"><button class="ghost" onclick="clearFindings()">Clear findings</button></div><div id="findList"></div></div>
     <div class="pane detail" id="pane-detail"><div id="detailBody" style="padding:14px;color:var(--dim)">Select a request from Traffic.</div></div>
   </section>
 </main>
@@ -202,8 +202,28 @@ function connect(){
 }
 function addMsg(cls,txt){const d=document.createElement('div');d.className='m '+cls;d.textContent=txt;
   $('msgs').appendChild(d);$('msgs').scrollTop=$('msgs').scrollHeight;}
-function send(){const v=$('chatIn').value.trim();if(!v||!ws||ws.readyState!==1)return;
-  addMsg('user',v);ws.send(JSON.stringify({type:'chat',text:v}));$('chatIn').value='';}
+function send(){const v=$('chatIn').value.trim();if(!v)return;
+  $('chatIn').value='';
+  if(v[0]==='/'){runCommand(v);return;}
+  if(!ws||ws.readyState!==1){addMsg('err','not connected to agent');return;}
+  addMsg('user',v);ws.send(JSON.stringify({type:'chat',text:v}));}
+async function runCommand(line){addMsg('user',line);
+  const parts=line.slice(1).split(/\s+/);const cmd=parts[0].toLowerCase();
+  const sub=(parts[1]||'').toLowerCase();const val=parts.slice(2).join(' ').trim();
+  try{
+    if(cmd==='help'){addMsg('tool','Commands: /clear [findings|all] · /scope add|rm <host> · /exclude add|rm <host> · /session <name|none> · /help. Plain text goes to the agent.');}
+    else if(cmd==='clear'){
+      if(sub==='findings'){const r=await post('/api/clear',{flows:false,findings:true});addMsg('tool',`cleared ${r.cleared_findings} findings`);}
+      else if(sub==='all'){const r=await post('/api/clear',{flows:true,findings:true});addMsg('tool',`cleared ${r.cleared_flows} flows and ${r.cleared_findings} findings`);}
+      else{const r=await post('/api/clear',{flows:true,findings:false});addMsg('tool',`cleared ${r.cleared_flows} flows (kept ${r.kept_flows} evidence flows and all findings)`);}
+      refreshFlows();refreshFindings();}
+    else if(cmd==='scope'&&(sub==='add'||sub==='rm')){await post('/api/scope',{action:sub,host:val});addMsg('tool',`scope ${sub} ${val}`);loadState();}
+    else if(cmd==='exclude'&&(sub==='add'||sub==='rm')){await post('/api/exclude',{action:sub,host:val});addMsg('tool',`exclude ${sub} ${val}`);loadState();}
+    else if(cmd==='session'){await post('/api/session_label',{label:sub||'none'});addMsg('tool',`capture session label: ${sub||'none'}`);loadState();}
+    else{addMsg('err',`unknown command /${cmd} (try /help). Plain text goes to the agent.`);}
+  }catch(e){addMsg('err','command failed: '+e);}}
+async function clearFindings(){if(!confirm('Clear all findings? (captured traffic is kept)'))return;
+  const r=await post('/api/clear',{flows:false,findings:true});addMsg('tool',`cleared ${r.cleared_findings} findings`);refreshFindings();}
 $('chatIn').addEventListener('keydown',e=>{if(e.key==='Enter')send();});
 
 function showApproval(m){curApproval=m.id;$('apprSummary').textContent=m.summary;
@@ -255,7 +275,7 @@ async function addExcl(){const h=$('exclIn').value.trim();if(!h)return;
   const r=await post('/api/exclude',{action:'add',host:h});state.exclude=r.exclude;$('exclIn').value='';renderExcl();}
 async function rmExcl(h){const r=await post('/api/exclude',{action:'rm',host:h});state.exclude=r.exclude;renderExcl();}
 async function clearTraffic(){if(!confirm('Clear all captured traffic? (findings are kept)'))return;
-  await post('/api/clear',{findings:false});refreshFlows();}
+  await post('/api/clear',{flows:true,findings:false});refreshFlows();refreshFindings();}
 async function rmScope(h){await post('/api/scope',{action:'rm',host:h});loadState();}
 async function toggleApproval(){await post('/api/approval',{require_approval:!state.require_approval});loadState();}
 async function toggleTriage(){await post('/api/auto_triage',{on:!state.auto_triage});loadState();}

@@ -94,24 +94,26 @@ def exclude_edit(body: ExcludeBody) -> dict:
 
 
 class ClearBody(BaseModel):
+    flows: bool = True
     findings: bool = False
 
 
 @app.post("/api/clear")
 def clear(body: ClearBody) -> dict:
     conn = db.connect()
+    nf = nfind = 0
     with conn:
         if body.findings:
             nfind = conn.execute("DELETE FROM findings").rowcount
-            nf = conn.execute("DELETE FROM flows").rowcount
-            kept = 0
-        else:
-            nfind = 0
-            # keep flows that back a finding so evidence + diff stay usable
-            nf = conn.execute(
-                "DELETE FROM flows WHERE id NOT IN "
-                "(SELECT flow_id FROM findings WHERE flow_id IS NOT NULL)").rowcount
-            kept = conn.execute("SELECT count(*) FROM flows").fetchone()[0]
+        if body.flows:
+            if body.findings:
+                nf = conn.execute("DELETE FROM flows").rowcount
+            else:
+                # keep flows that back a finding so evidence + diff stay usable
+                nf = conn.execute(
+                    "DELETE FROM flows WHERE id NOT IN "
+                    "(SELECT flow_id FROM findings WHERE flow_id IS NOT NULL)").rowcount
+        kept = conn.execute("SELECT count(*) FROM flows").fetchone()[0]
     conn.close()
     audit.log("clear", flows=nf, findings=nfind, kept=kept)
     return {"cleared_flows": nf, "cleared_findings": nfind, "kept_flows": kept}
