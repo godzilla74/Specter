@@ -94,6 +94,12 @@ class Agent:
     def chat(self, user_text: str, on_tool=None, on_result=None, max_rounds: int = 10) -> str:
         """Run one user turn to completion. Uses ReAct text protocol when the
         model lacks native tool-calling (settings.react_mode), else native."""
+        # Bound context across turns: Specter's state lives in the DB, not the chat,
+        # so old history only bloats the prompt and slows every inference. Keep the
+        # system message plus a short recent tail.
+        if len(self.messages) > 13:
+            _log.debug("trimming history %d -> 13 messages", len(self.messages))
+            self.messages = [self.messages[0]] + self.messages[-12:]
         try:
             if self.ctx.settings.react_mode:
                 return self._chat_react(user_text, on_tool, on_result, max_rounds)
