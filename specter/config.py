@@ -58,6 +58,10 @@ class Settings:
     # ReAct text protocol for chat-only models that lack native tool-calling.
     react_mode: bool = False
 
+    # Spider defaults (used when the agent does not specify).
+    spider_depth: int = 2
+    spider_max_pages: int = 60
+
     # HTTP methods considered "safe" for replay without extra warning.
     safe_methods: list[str] = field(default_factory=lambda: ["GET", "HEAD", "OPTIONS"])
 

@@ -669,8 +669,8 @@ def _spider_endpoints(text: str) -> set:
     return out
 
 
-def spider(ctx: ToolContext, start_url: str = "", max_pages: int = 60,
-           depth: int = 2, session: str = "") -> dict:
+def spider(ctx: ToolContext, start_url: str = "", max_pages: int = 0,
+           depth: int = 0, session: str = "") -> dict:
     """Crawl the app within scope from a start URL, recording discovered requests
     as flows (source=spider) so they feed the attack surface. Follows in-scope
     links only, skips logout/delete links, deduped and capped. Active, gated."""
@@ -698,6 +698,8 @@ def spider(ctx: ToolContext, start_url: str = "", max_pages: int = 60,
     if not start_url:
         return {"error": "nothing in scope to crawl; add a target to scope first"}
 
+    depth = int(depth) if depth and int(depth) > 0 else ctx.settings.spider_depth
+    max_pages = int(max_pages) if max_pages and int(max_pages) > 0 else ctx.settings.spider_max_pages
     cap = min(int(max_pages), _SPIDER_HARD_CAP)
     _gate(ctx, start_url, f"Spider {start_url} (up to {cap} pages, depth {depth})",
           f"crawls in-scope links{' as session '+session if session else ''}")

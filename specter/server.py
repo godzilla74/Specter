@@ -173,6 +173,8 @@ def state() -> dict:
         "require_approval": SETTINGS.require_approval,
         "auto_triage": SETTINGS.auto_triage,
         "react_mode": SETTINGS.react_mode,
+        "spider_depth": SETTINGS.spider_depth,
+        "spider_max_pages": SETTINGS.spider_max_pages,
         "model": SETTINGS.model,
         "proxy": f"{config.PROXY_HOST}:{config.PROXY_PORT}",
         "active_session": _read_label(),
@@ -273,6 +275,21 @@ def react_toggle(body: ReactBody) -> dict:
     SETTINGS.react_mode = body.on
     SETTINGS.save()
     return {"react_mode": SETTINGS.react_mode}
+
+
+class SpiderConfig(BaseModel):
+    depth: int | None = None
+    max_pages: int | None = None
+
+
+@app.post("/api/spider_config")
+def spider_config(body: SpiderConfig) -> dict:
+    if body.depth is not None:
+        SETTINGS.spider_depth = max(1, min(int(body.depth), 6))
+    if body.max_pages is not None:
+        SETTINGS.spider_max_pages = max(1, min(int(body.max_pages), 200))
+    SETTINGS.save()
+    return {"spider_depth": SETTINGS.spider_depth, "spider_max_pages": SETTINGS.spider_max_pages}
 
 
 # incremental: only scan flows we have not seen yet this process
