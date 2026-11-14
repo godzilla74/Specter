@@ -59,6 +59,7 @@
   tbody tr{cursor:pointer}
   tbody tr:hover{background:var(--panel2)}
   td.path{white-space:normal;word-break:break-all;font-family:var(--mono);color:var(--cyan)}
+  tr.hl{background:rgba(196,92,255,.16)!important;box-shadow:inset 3px 0 0 var(--accent)}
   .meth{font-family:var(--mono);font-weight:600}
   .st2{color:var(--green)} .st3{color:var(--cyan)} .st4{color:var(--amber)} .st5{color:var(--red)}
   .sev{font-size:11px;font-weight:700;text-transform:uppercase;padding:1px 6px;border-radius:4px}
@@ -265,12 +266,13 @@ async function refreshFlows(){const d=await (await fetch('/api/flows')).json();
   $('flowCount').textContent=d.flows.length;
   $('flowRows').innerHTML=d.flows.map(f=>{
     const sc=f.status?('st'+String(f.status)[0]):'';
-    return `<tr onclick="openFlow(${f.id})" oncontextmenu="showCtx(event,${f.id},'${f.method}','${f.host}','${(f.path||'').replace(/'/g,"")}')"><td>${f.id}</td><td class="kv">${f.session||''}</td>
+    const hl=(f.id===highlightFlow)?' class="hl"':'';
+    return `<tr id="flow-${f.id}"${hl} onclick="openFlow(${f.id})" oncontextmenu="showCtx(event,${f.id},'${f.method}','${f.host}','${(f.path||'').replace(/'/g,"")}')"><td>${f.id}</td><td class="kv">${f.session||''}</td>
       <td class="meth">${f.method}</td><td>${f.host}</td><td class="path">${f.path}</td>
       <td class="${sc}">${f.status||''}</td><td class="kv">${f.resp_len??''}</td></tr>`;}).join('');}
 async function refreshFindings(){const d=await (await fetch('/api/findings')).json();
   $('findCount').textContent=d.count;
-  $('findList').innerHTML=d.findings.map(f=>`<div class="finding"${f.flow_id?` onclick="openFlow(${f.flow_id})" style="cursor:pointer"`:''}>
+  $('findList').innerHTML=d.findings.map(f=>`<div class="finding"${f.flow_id?` onclick="openFromFinding(${f.flow_id})" style="cursor:pointer"`:''}>
     <span class="sev ${f.severity}">${f.severity}</span>
     <div class="t">#${f.id} ${f.title}</div>
     <div class="n">${f.category||''} ${f.flow_id?('· flow '+f.flow_id+' \u2192 view request'):''} · ${f.status}</div>
@@ -302,6 +304,11 @@ function openProxy(){$('infoTitle').textContent='Start the capturing proxy';
   $('infoOv').classList.add('show');}
 
 let ctxFlow=null;
+let highlightFlow=null;
+async function openFromFinding(id){highlightFlow=id;tab('traffic');await refreshFlows();
+  const row=document.getElementById('flow-'+id);
+  if(row){row.scrollIntoView({block:'center',behavior:'smooth'});}
+  else{openFlow(id);}}  // older flow not in the latest page -> fall back to detail
 function showCtx(e,id,method,host,path){e.preventDefault();ctxFlow={id,method,host,path};
   const m=$('ctxMenu');m.style.left=Math.min(e.clientX,window.innerWidth-220)+'px';
   m.style.top=Math.min(e.clientY,window.innerHeight-260)+'px';m.classList.add('show');}
