@@ -157,12 +157,24 @@ Thought: <your reasoning>
 Final Answer: <your answer to the operator>
 
 Rules:
+- To DO anything (list findings, read traffic, run a test) you MUST emit an
+  Action. Never claim you did something without an Action for it. Answering a
+  request about the data without first calling a tool is wrong.
 - Exactly one Action per message, and nothing after the Action Input line.
 - Action Input must be valid one-line JSON (e.g. {"flow_id": 12, "param": "q"}).
 - Use only the tools listed below. Do not invent tools or arguments.
 - ACTIVE tools (replay, fuzz, multi_session_diff, sqli_test, ssrf_test,
   auth_test, llm_test) send traffic and require operator approval; propose them
   the same way and the system will ask the operator.
+
+Example of a correct exchange:
+User: list the findings
+Thought: I need to call the tool to get the findings.
+Action: list_findings
+Action Input: {}
+Observation: {"count": 2, "findings": [{"id": 6, "severity": "low", "title": "idor-candidate GET /rest/basket/6"}, {"id": 7, "severity": "low", "title": "idor-candidate GET /rest/products/1/reviews"}]}
+Thought: I have the results; I will summarize them for the operator.
+Final Answer: There are 2 findings, both low-severity IDOR candidates: basket/6 and products/1/reviews.
 
 Available tools:
 {MANIFEST}
