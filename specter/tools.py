@@ -17,7 +17,11 @@ from dataclasses import dataclass
 from typing import Callable
 from urllib.parse import urlencode, urlsplit, parse_qsl
 
-from . import audit, db, scope
+import http.server
+import socket
+import threading
+import time as _time
+from . import audit, db, payloads, scope
 from .config import Settings
 from .http_client import send
 
@@ -282,8 +286,12 @@ def replay(ctx: ToolContext, flow_id: int, method: str = "", path: str = "",
                              resp_headers=json.dumps(list(res["headers"].items())),
                              resp_body=res["body"][:524288], resp_len=res["len"],
                              duration_ms=res["duration_ms"], source="replay")
+        diff = {"status_before": r["status"], "status_after": res["status"],
+                "len_before": r["resp_len"], "len_after": res["len"],
+                "status_changed": r["status"] != res["status"],
+                "len_delta": (res["len"] - (r["resp_len"] or 0))}
         return {"new_flow_id": nid, "status": res["status"], "len": res["len"],
-                "duration_ms": round(res["duration_ms"], 1)}
+                "duration_ms": round(res["duration_ms"], 1), "diff": diff}
     return {"error": res.get("error")}
 
 
@@ -325,8 +333,8 @@ def multi_session_diff(ctx: ToolContext, flow_id: int,
                     if flag else "responses differ across sessions (expected if authz works)"}
 
 
-def fuzz(ctx: ToolContext, flow_id: int, param: str, wordlist: list[str],
-         location: str = "query") -> dict:
+def fuzz(ctx: ToolContext, flow_id: int, param: str, wordlist: list[str] | None = None,
+         location: str = "query", wordlist_name: str = "") -> dict:
     """Send the request repeatedly, substituting `param` with each word.
 
     location: 'query' (replace query param) or 'path' (append to path).
@@ -336,6 +344,9 @@ def fuzz(ctx: ToolContext, flow_id: int, param: str, wordlist: list[str],
     if not rows:
         return {"error": f"no flow {flow_id}"}
     r = rows[0]
+    if not wordlist and wordlist_name:
+        wordlist = payloads.WORDLISTS.get(wordlist_name, [])
+    wordlist = wordlist or []
     words = list(wordlist)[: ctx.settings.fuzz_max_requests]
     if len(wordlist) > ctx.settings.fuzz_max_requests:
         words_note = f"capped to {ctx.settings.fuzz_max_requests} of {len(wordlist)}"
@@ -365,6 +376,7 @@ def fuzz(ctx: ToolContext, flow_id: int, param: str, wordlist: list[str],
     cl = common_len[0][0] if common_len else None
     outliers = [x for x in results if x["status"] != cs or x["len"] != cl]
     return {"sent": len(results), "baseline": {"status": cs, "len": cl},
+            "wordlist_name": wordlist_name or None,
             "outlier_count": len(outliers), "outliers": outliers[:50]}
 
 
@@ -380,6 +392,138 @@ def set_session_creds(ctx: ToolContext, name: str, cookie: str = "",
     return {"session": name, "ok": True}
 
 
+def _param_value(r, param: str, location: str) -> str:
+    if location == "query":
+        return dict(parse_qsl(r["query"] or "")).get(param, "")
+    return ""
+
+
+def _build_url(r, param: str, value: str, location: str) -> str:
+    base = f"{r['scheme']}://{r['host']}:{r['port']}{r['path']}"
+    if location == "query":
+        qs = dict(parse_qsl(r["query"] or ""))
+        qs[param] = value
+        return f"{base}?{urlencode(qs)}"
+    return base
+
+
+def sqli_test(ctx: ToolContext, flow_id: int, param: str, location: str = "query") -> dict:
+    """Probe one parameter for SQL injection: error-based, boolean-based, and
+    time-based signals vs a baseline. Active, scope+approval gated."""
+    rows = db.query("SELECT * FROM flows WHERE id=?", (flow_id,))
+    if not rows:
+        return {"error": f"no flow {flow_id}"}
+    r = rows[0]
+    base_url = f"{r['scheme']}://{r['host']}:{r['port']}{r['path']}"
+    _gate(ctx, base_url, f"SQLi probe on '{param}' of {r['method']} {base_url}",
+          f"error/boolean/time payloads, location={location}")
+    headers = {k: v for k, v in json.loads(r["req_headers"] or "[]")
+               if k.lower() not in ("content-length", "host")}
+    orig = _param_value(r, param, location)
+    body = r["req_body"] or None
+
+    def hit(val):
+        return send(r["method"], _build_url(r, param, val, location), headers, body)
+
+    signals = []
+    baseline = hit(orig or "1")
+    base_len = baseline.get("len", 0)
+    base_ms = baseline.get("duration_ms", 0)
+
+    # error-based
+    err = hit((orig or "1") + "'")
+    etext = _decode(err.get("body", b"")).lower()
+    for sig in payloads.SQL_ERRORS:
+        if sig in etext:
+            signals.append({"type": "error-based", "evidence": f"DB error string '{sig}' returned"})
+            break
+    # boolean-based
+    t = hit((orig or "1") + "' OR '1'='1")
+    f = hit((orig or "1") + "' AND '1'='2")
+    tl, fl = t.get("len", 0), f.get("len", 0)
+    if tl and fl and abs(tl - fl) > max(20, int(0.1 * max(tl, fl))):
+        signals.append({"type": "boolean-based",
+                         "evidence": f"TRUE vs FALSE response lengths differ ({tl} vs {fl})"})
+    # time-based
+    tb = hit((orig or "1") + "' OR SLEEP(5)-- -")
+    if tb.get("duration_ms", 0) >= base_ms + 4000:
+        signals.append({"type": "time-based",
+                         "evidence": f"response delayed {round(tb['duration_ms'])}ms vs baseline {round(base_ms)}ms"})
+
+    audit.log("sqli_test", flow_id=flow_id, param=param, signals=len(signals))
+    return {"param": param, "baseline_len": base_len, "signal_count": len(signals),
+            "signals": signals,
+            "verdict": "likely SQL injection" if signals else "no SQLi signal observed"}
+
+
+def ssrf_test(ctx: ToolContext, flow_id: int, param: str, location: str = "query") -> dict:
+    """Confirm SSRF with a local canary: inject a URL pointing at a listener we
+    control and see if the target server calls back. Active, scope+approval gated.
+    Confirms only when the target can reach the canary (e.g. same host)."""
+    rows = db.query("SELECT * FROM flows WHERE id=?", (flow_id,))
+    if not rows:
+        return {"error": f"no flow {flow_id}"}
+    r = rows[0]
+    base_url = f"{r['scheme']}://{r['host']}:{r['port']}{r['path']}"
+    _gate(ctx, base_url, f"SSRF probe on '{param}' of {r['method']} {base_url}",
+          "injects a canary URL and watches for a server-side callback")
+
+    hits = []
+    tok = "specter" + str(int(_time.time() * 1000))[-8:]
+
+    class H(http.server.BaseHTTPRequestHandler):
+        def do_GET(self):
+            hits.append(self.path)
+            self.send_response(200); self.end_headers(); self.wfile.write(b"ok")
+        def log_message(self, *a):  # silence
+            pass
+
+    srv = http.server.HTTPServer(("127.0.0.1", 0), H)
+    canport = srv.server_address[1]
+    th = threading.Thread(target=srv.serve_forever, daemon=True); th.start()
+    try:
+        canary = f"http://127.0.0.1:{canport}/{tok}"
+        headers = {k: v for k, v in json.loads(r["req_headers"] or "[]")
+                   if k.lower() not in ("content-length", "host")}
+        send(r["method"], _build_url(r, param, canary, location), headers, r["req_body"] or None)
+        _time.sleep(1.5)
+    finally:
+        srv.shutdown()
+    confirmed = any(tok in h for h in hits)
+    audit.log("ssrf_test", flow_id=flow_id, param=param, confirmed=confirmed)
+    return {"param": param, "canary": f"http://127.0.0.1:{canport}/{tok}",
+            "callbacks": hits, "confirmed": confirmed,
+            "verdict": "SSRF confirmed (server fetched the canary)" if confirmed
+                       else "no callback (not confirmed; target may not reach the canary host)"}
+
+
+def auth_test(ctx: ToolContext, flow_id: int) -> dict:
+    """Replay a request with NO credentials and under each defined session, to
+    find missing authentication / broken access control. Active, gated."""
+    rows = db.query("SELECT * FROM flows WHERE id=?", (flow_id,))
+    if not rows:
+        return {"error": f"no flow {flow_id}"}
+    r = rows[0]
+    url = _flow_url(r)
+    _gate(ctx, url, f"Auth test on {r['method']} {url}",
+          "replays with no creds and under each session")
+    base = {k: v for k, v in json.loads(r["req_headers"] or "[]")
+            if k.lower() not in ("content-length", "host", "cookie", "authorization")}
+    out = []
+    noauth = send(r["method"], url, dict(base), r["req_body"] or None)
+    out.append({"as": "no-credentials", "status": noauth.get("status"), "len": noauth.get("len")})
+    for row in db.query("SELECT name FROM sessions"):
+        h = dict(base); h.update(_session_creds(row["name"]))
+        res = send(r["method"], url, h, r["req_body"] or None)
+        out.append({"as": row["name"], "status": res.get("status"), "len": res.get("len")})
+    na = out[0]
+    concern = na["status"] and 200 <= na["status"] < 300
+    audit.log("auth_test", flow_id=flow_id, noauth_status=na["status"])
+    return {"url": url, "results": out, "unauthenticated_access": bool(concern),
+            "note": "endpoint returns 2xx with NO credentials -> likely missing authentication"
+                    if concern else "unauthenticated request did not succeed (expected)"}
+
+
 # registry: name -> (func, is_active)
 REGISTRY = {
     "map_attack_surface": (map_attack_surface, False),
@@ -392,4 +536,7 @@ REGISTRY = {
     "replay": (replay, True),
     "multi_session_diff": (multi_session_diff, True),
     "fuzz": (fuzz, True),
+    "sqli_test": (sqli_test, True),
+    "ssrf_test": (ssrf_test, True),
+    "auth_test": (auth_test, True),
 }

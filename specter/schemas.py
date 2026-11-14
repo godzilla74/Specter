@@ -49,12 +49,32 @@ TOOLS = [
             "required": ["flow_id"]}}},
     {"type": "function", "function": {
         "name": "fuzz",
-        "description": "Resend a request many times substituting one parameter with each word in a wordlist; returns outliers vs the baseline status/length. ACTIVE: scope + approval gated, hard-capped.",
+        "description": "Resend a request many times substituting one parameter with each word; returns outliers vs the baseline. Pass either a wordlist array or wordlist_name to use a built-in list (sqli_error, sqli_boolean_true, sqli_boolean_false, traversal, xss, common_dirs). ACTIVE: scope + approval gated, hard-capped.",
         "parameters": {"type": "object", "properties": {
             "flow_id": {"type": "integer"}, "param": {"type": "string"},
             "wordlist": {"type": "array", "items": {"type": "string"}},
+            "wordlist_name": {"type": "string"},
             "location": {"type": "string", "enum": ["query", "path"]}},
-            "required": ["flow_id", "param", "wordlist"]}}},
+            "required": ["flow_id", "param"]}}},
+    {"type": "function", "function": {
+        "name": "sqli_test",
+        "description": "Probe one parameter for SQL injection with error-based, boolean-based, and time-based payloads vs a baseline; returns the signals found. ACTIVE: scope + approval gated.",
+        "parameters": {"type": "object", "properties": {
+            "flow_id": {"type": "integer"}, "param": {"type": "string"},
+            "location": {"type": "string", "enum": ["query"]}},
+            "required": ["flow_id", "param"]}}},
+    {"type": "function", "function": {
+        "name": "ssrf_test",
+        "description": "Test a parameter for SSRF by injecting a URL pointing at a local canary listener and watching for a server-side callback. Confirms when the target can reach the canary. ACTIVE: scope + approval gated.",
+        "parameters": {"type": "object", "properties": {
+            "flow_id": {"type": "integer"}, "param": {"type": "string"},
+            "location": {"type": "string", "enum": ["query"]}},
+            "required": ["flow_id", "param"]}}},
+    {"type": "function", "function": {
+        "name": "auth_test",
+        "description": "Replay a request with no credentials and under each defined session to find missing authentication / broken access control. ACTIVE: scope + approval gated.",
+        "parameters": {"type": "object", "properties": {
+            "flow_id": {"type": "integer"}}, "required": ["flow_id"]}}},
     {"type": "function", "function": {
         "name": "add_finding",
         "description": "Record a confirmed or suspected issue with evidence pointer and severity. Passive.",
@@ -79,7 +99,9 @@ the system automatically, so never attempt them.
 Your workflow:
 1. Orient with map_attack_surface, then search_history / get_flow / passive_scan.
 2. Form concrete hypotheses (IDOR, broken authz, SSRF, reflection/XSS, secrets, \
-injection) tied to specific flow ids.
+injection) tied to specific flow ids. For active confirmation use the dedicated \
+tools: sqli_test, ssrf_test, auth_test, multi_session_diff, and fuzz (with a \
+built-in wordlist_name where useful).
 3. Before any ACTIVE action (replay, fuzz, multi_session_diff) state plainly, in \
 one line, what you are about to send and why; the operator must approve it.
 4. When evidence confirms an issue, call add_finding with the flow id as evidence.
