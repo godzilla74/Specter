@@ -103,6 +103,30 @@ def search(query: str, k: int = 4) -> list[dict]:
              "score": round(s, 3), "text": r["text"]} for s, r in scored[:k]]
 
 
+def add_note(title: str, text: str) -> dict:
+    """Add a single note to the KB: persist as a markdown file (so a future full
+    reindex reproduces it) and embed+insert its chunks now."""
+    import time
+    KB_DIR.mkdir(exist_ok=True)
+    notes = KB_DIR / "notes"
+    notes.mkdir(exist_ok=True)
+    slug = re.sub(r"[^a-z0-9]+", "-", (title or "note").lower()).strip("-")[:40] or "note"
+    fpath = notes / f"{int(time.time())}-{slug}.md"
+    body = f"# {title}\n\n{text}\n"
+    fpath.write_text(body, encoding="utf-8")
+    rel = str(fpath.relative_to(KB_DIR))
+    chunks = chunk(body)
+    vecs = _embed(chunks)
+    rows = [(rel, i, c, json.dumps(v), len(v)) for i, (c, v) in enumerate(zip(chunks, vecs))]
+    conn = db.connect()
+    with conn:
+        conn.execute("DELETE FROM kb WHERE path=?", (rel,))
+        conn.executemany(
+            "INSERT INTO kb (path,chunk_idx,text,embedding,dim) VALUES (?,?,?,?,?)", rows)
+    conn.close()
+    return {"path": rel, "chunks": len(rows)}
+
+
 def stats() -> dict:
     n = db.query("SELECT count(*) c FROM kb")[0]["c"]
     paths = db.query("SELECT DISTINCT path FROM kb")

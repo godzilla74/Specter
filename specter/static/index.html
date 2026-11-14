@@ -139,6 +139,7 @@
   <button class="ghost" onclick="openExcl()">Excludes <span id="exclCount" class="kv"></span></button>
   <button class="ghost" onclick="openCA()">CA cert</button>
   <button class="ghost" id="proxyBtn" onclick="toggleProxy()">Proxy: ...</button>
+  <button class="ghost" onclick="openKb()">KB <span id="kbCount" class="kv"></span></button>
   <button class="ghost" onclick="window.open('/api/report','_blank')">Report</button>
   <span class="ctl"><span>model:</span><select id="modelSel" onchange="setModel()" style="max-width:190px"></select></span>
 </header>
@@ -228,6 +229,23 @@
     </div>
     <div id="sessList"></div>
     <div class="row"><button onclick="document.getElementById('sessOv').classList.remove('show')">Close</button></div>
+  </div>
+</div>
+
+<div class="overlay" id="kbOv" onclick="if(event.target===this)this.classList.remove('show')">
+  <div class="modal">
+    <h3 style="color:var(--accent)">Knowledge base (RAG)</h3>
+    <div class="kv" id="kbStats" style="margin-bottom:10px"></div>
+    <div style="display:flex;flex-direction:column;gap:6px;margin-bottom:10px">
+      <input type="text" id="kbTitle" placeholder="note title (e.g. 'IDOR confirm steps for REST APIs')"/>
+      <textarea id="kbText" placeholder="What you want the agent to know: methodology, a payload that worked, remediation wording, a past finding..." style="min-height:120px;background:var(--bg);border:1px solid var(--line);color:var(--txt);border-radius:6px;padding:8px;font:inherit;font-size:13px"></textarea>
+      <div style="display:flex;gap:8px;justify-content:flex-end">
+        <button onclick="kbReindex()">Reindex folder</button>
+        <button class="primary" onclick="kbAdd()">Add to KB</button>
+      </div>
+    </div>
+    <div class="kv" id="kbSources"></div>
+    <div class="row"><button onclick="document.getElementById('kbOv').classList.remove('show')">Close</button></div>
   </div>
 </div>
 
@@ -369,6 +387,21 @@ function renderSess(){const el=$('sessList');if(!el)return;
     <button onclick="delSess('${x.name}')">remove</button></div>`).join('')
     ||'<div class="kv">no sessions yet</div>';}
 function openSess(){refreshSessions();$('sessOv').classList.add('show');}
+async function refreshKb(){const r=await (await fetch('/api/kb/stats')).json();
+  $('kbCount').textContent=r.chunks?('('+r.chunks+')'):'';
+  const st=$('kbStats');if(st)st.textContent=`${r.chunks} chunks from ${r.files} file(s) via ${r.model}`;
+  const sr=$('kbSources');if(sr)sr.innerHTML=(r.sources||[]).map(s=>`<span class="chip" style="margin:2px 3px">${s}</span>`).join('')||'<span class="kv">empty</span>';}
+function openKb(){refreshKb();$('kbOv').classList.add('show');}
+async function kbAdd(){const title=$('kbTitle').value.trim(),text=$('kbText').value.trim();
+  if(!title||!text){alert('title and text required');return;}
+  const r=await post('/api/kb/add',{title,text});
+  if(r.ok){addMsg('tool',`added to KB: ${r.path} (${r.chunks} chunks)`);$('kbTitle').value='';$('kbText').value='';refreshKb();}
+  else alert('KB add failed: '+r.error+(r.hint?('\n'+r.hint):''));}
+async function kbReindex(){addMsg('tool','reindexing KB...');const r=await post('/api/kb/reindex',{});
+  addMsg('tool',r.ok?`KB reindexed: ${r.chunks} chunks from ${r.files} file(s)`:('KB reindex failed: '+r.error));refreshKb();}
+async function kbAddFinding(id){const r=await post('/api/kb/add_finding',{finding_id:id});
+  if(r.ok)addMsg('tool',`finding #${id} saved to KB (${r.chunks} chunks)`);
+  else alert('Save to KB failed: '+r.error+(r.hint?('\n'+r.hint):''));refreshKb();}
 async function addSess(){const name=$('sName').value.trim();if(!name){alert('name required');return;}
   const d=await post('/api/sessions',{name,cookie:$('sCookie').value.trim(),auth:$('sAuth').value.trim()});
   sessions=d.sessions||[];$('sName').value='';$('sCookie').value='';$('sAuth').value='';renderSess();
@@ -426,6 +459,7 @@ async function refreshFindings(){const d=await (await fetch('/api/findings')).js
     ${f.notes?('<div class="n">'+f.notes+'</div>'):''}
     <div style="margin-top:6px;display:flex;gap:6px">
       <button onclick="toggleExplain(${f.id},'${f.category||'default'}')">Explain</button>
+      <button onclick="kbAddFinding(${f.id})">Save to KB</button>
       ${f.flow_id?`<button onclick="confirmFinding('${f.category||''}',${f.flow_id},${f.id})">Confirm this</button>`:''}
     </div>
     <div class="explain" id="exp-${f.id}" style="display:none"></div></div>`).join('')
@@ -506,7 +540,7 @@ async function ctxAct(a){const f=ctxFlow;$('ctxMenu').classList.remove('show');i
   else if(a==='saveauth'){saveAuthFromFlow(f.id);}}
 function chatSend(text){if(!ws||ws.readyState!==1){addMsg('err','not connected to agent');return;}
   addMsg('user',text);ws.send(JSON.stringify({type:'chat',text}));tab('detail');}
-connect();loadState();refreshReady();refreshModels();refreshFindings().then(refreshFlows);refreshSessions();
+connect();loadState();refreshReady();refreshModels();refreshFindings().then(refreshFlows);refreshSessions();refreshKb();
 setInterval(async()=>{if(state.auto_triage){try{await post('/api/triage',{});}catch(e){}}await refreshFindings();refreshFlows();refreshReady();},3500);
 </script>
 <div class="ctxmenu" id="ctxMenu">

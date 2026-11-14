@@ -126,6 +126,45 @@ def kb_reindex() -> dict:
                 "hint": "start Ollama and run: ollama pull " + rag.EMBED_MODEL}
 
 
+class KbNote(BaseModel):
+    title: str
+    text: str
+
+
+@app.post("/api/kb/add")
+def kb_add(body: KbNote) -> dict:
+    try:
+        return {"ok": True, **rag.add_note(body.title, body.text)}
+    except Exception as e:
+        return {"ok": False, "error": str(e),
+                "hint": "start Ollama and run: ollama pull " + rag.EMBED_MODEL}
+
+
+class KbFromFinding(BaseModel):
+    finding_id: int
+
+
+@app.post("/api/kb/add_finding")
+def kb_add_finding(body: KbFromFinding) -> dict:
+    import json as _json
+    rows = db.query("SELECT * FROM findings WHERE id=?", (body.finding_id,))
+    if not rows:
+        return {"ok": False, "error": f"no finding {body.finding_id}"}
+    r = rows[0]
+    k = knowledge.explain(r["category"])
+    ev = _json.loads(r["evidence"]) if r["evidence"] else {}
+    text = (f"Severity: {r['severity']} | Category: {r['category']}\n\n"
+            f"What it is: {k['what']}\n\nWhy it matters: {k['why']}\n\n"
+            f"How to confirm: {k['confirm']}\n\nHow to fix: {k['fix']}\n\n"
+            f"Evidence: {ev.get('method','')} {ev.get('url','')} (status {ev.get('status','')})\n\n"
+            f"Notes: {r['notes'] or ''}")
+    try:
+        return {"ok": True, **rag.add_note(f"Finding: {r['title']}", text)}
+    except Exception as e:
+        return {"ok": False, "error": str(e),
+                "hint": "start Ollama and run: ollama pull " + rag.EMBED_MODEL}
+
+
 @app.get("/api/state")
 def state() -> dict:
     return {
