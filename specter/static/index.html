@@ -68,6 +68,7 @@
   .finding{padding:10px 12px;border-bottom:1px solid var(--line)}
   .finding .t{font-weight:600;margin:2px 0}
   .finding .n{color:var(--dim);font-size:12px}
+  .finding[onclick]:hover{background:var(--panel2)}
   .overlay{position:fixed;inset:0;background:rgba(0,0,0,.6);display:none;align-items:center;justify-content:center;z-index:50}
   .overlay.show{display:flex}
   .modal{background:var(--panel);border:1px solid var(--line);border-radius:12px;max-width:620px;width:92%;padding:20px;max-height:82vh;overflow:auto}
@@ -269,10 +270,10 @@ async function refreshFlows(){const d=await (await fetch('/api/flows')).json();
       <td class="${sc}">${f.status||''}</td><td class="kv">${f.resp_len??''}</td></tr>`;}).join('');}
 async function refreshFindings(){const d=await (await fetch('/api/findings')).json();
   $('findCount').textContent=d.count;
-  $('findList').innerHTML=d.findings.map(f=>`<div class="finding">
+  $('findList').innerHTML=d.findings.map(f=>`<div class="finding"${f.flow_id?` onclick="openFlow(${f.flow_id})" style="cursor:pointer"`:''}>
     <span class="sev ${f.severity}">${f.severity}</span>
     <div class="t">#${f.id} ${f.title}</div>
-    <div class="n">${f.category||''} ${f.flow_id?('· flow '+f.flow_id):''} · ${f.status}</div>
+    <div class="n">${f.category||''} ${f.flow_id?('· flow '+f.flow_id+' \u2192 view request'):''} · ${f.status}</div>
     ${f.notes?('<div class="n">'+f.notes+'</div>'):''}</div>`).join('')
     ||'<div style="padding:14px;color:var(--dim)">No findings yet.</div>';}
 
