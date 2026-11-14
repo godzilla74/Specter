@@ -457,17 +457,59 @@ def sqli_test(ctx: ToolContext, flow_id: int, param: str, location: str = "query
             "verdict": "likely SQL injection" if signals else "no SQLi signal observed"}
 
 
-def ssrf_test(ctx: ToolContext, flow_id: int, param: str, location: str = "query") -> dict:
-    """Confirm SSRF with a local canary: inject a URL pointing at a listener we
-    control and see if the target server calls back. Active, scope+approval gated.
-    Confirms only when the target can reach the canary (e.g. same host)."""
+def ssrf_test(ctx: ToolContext, flow_id: int, param: str, location: str = "query",
+              oast: bool = False, oast_url: str = "") -> dict:
+    """Test a parameter for SSRF by injecting a callback URL and watching for the
+    target to fetch it. Active, scope+approval gated.
+
+    Modes:
+      - default: a local canary listener (confirms only same-host/internal SSRF).
+      - oast=True: a public webhook.site callback with automatic polling
+        (confirms SSRF against real external targets, no infra needed).
+      - oast_url="<your collaborator>": inject your own Burp/interactsh/webhook
+        URL; check your collaborator for the hit (works for DNS-only too)."""
     rows = db.query("SELECT * FROM flows WHERE id=?", (flow_id,))
     if not rows:
         return {"error": f"no flow {flow_id}"}
     r = rows[0]
     base_url = f"{r['scheme']}://{r['host']}:{r['port']}{r['path']}"
+    headers = {k: v for k, v in json.loads(r["req_headers"] or "[]")
+               if k.lower() not in ("content-length", "host")}
+
+    # --- bring-your-own collaborator: inject and let the operator check it ---
+    if oast_url:
+        _gate(ctx, base_url, f"SSRF probe on '{param}' of {r['method']} {base_url}",
+              f"injects your collaborator URL {oast_url}")
+        send(r["method"], _build_url(r, param, oast_url, location), headers, r["req_body"] or None)
+        audit.log("ssrf_test", flow_id=flow_id, param=param, mode="byo", oast_url=oast_url)
+        return {"param": param, "canary": oast_url, "confirmed": None,
+                "verdict": "request sent; check your collaborator (interactsh/Burp/"
+                           "webhook/canarytokens) for a callback, incl. DNS-only hits"}
+
+    # --- automated public OAST via webhook.site ---
+    if oast:
+        _gate(ctx, base_url, f"SSRF probe (OAST) on '{param}' of {r['method']} {base_url}",
+              "creates a public webhook callback and polls it")
+        from . import oast as oastmod
+        try:
+            cb = oastmod.create()
+        except Exception as e:
+            return {"error": f"OAST service unavailable: {e}"}
+        send(r["method"], _build_url(r, param, cb["url"], location), headers, r["req_body"] or None)
+        _time.sleep(4)
+        hits = oastmod.poll(cb["token"])
+        confirmed = bool(hits)
+        audit.log("ssrf_test", flow_id=flow_id, param=param, mode="oast", confirmed=confirmed)
+        return {"param": param, "canary": cb["url"], "callbacks": hits,
+                "confirmed": confirmed,
+                "verdict": "SSRF confirmed out-of-band (target fetched the OAST URL)"
+                           if confirmed else
+                           "no callback yet; the target may be slow, egress-filtered, "
+                           "or not vulnerable. Re-check the OAST URL shortly."}
+
+    # --- local canary (same-host / internal) ---
     _gate(ctx, base_url, f"SSRF probe on '{param}' of {r['method']} {base_url}",
-          "injects a canary URL and watches for a server-side callback")
+          "injects a local canary URL and watches for a server-side callback")
 
     hits = []
     tok = "specter" + str(int(_time.time() * 1000))[-8:]

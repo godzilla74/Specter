@@ -65,10 +65,12 @@ TOOLS = [
             "required": ["flow_id", "param"]}}},
     {"type": "function", "function": {
         "name": "ssrf_test",
-        "description": "Test a parameter for SSRF by injecting a URL pointing at a local canary listener and watching for a server-side callback. Confirms when the target can reach the canary. ACTIVE: scope + approval gated.",
+        "description": "Test a parameter for SSRF. Default uses a local canary (same-host/internal only). Set oast=true to use a public webhook.site callback with automatic polling (confirms SSRF on real external targets, no infra). Or pass oast_url to inject your own Burp/interactsh collaborator (also catches DNS-only). ACTIVE: scope + approval gated.",
         "parameters": {"type": "object", "properties": {
             "flow_id": {"type": "integer"}, "param": {"type": "string"},
-            "location": {"type": "string", "enum": ["query"]}},
+            "location": {"type": "string", "enum": ["query"]},
+            "oast": {"type": "boolean", "description": "use a public OAST callback with auto-polling"},
+            "oast_url": {"type": "string", "description": "your own collaborator URL to inject"}},
             "required": ["flow_id", "param"]}}},
     {"type": "function", "function": {
         "name": "auth_test",
