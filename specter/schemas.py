@@ -79,7 +79,7 @@ TOOLS = [
         "name": "spider",
         "description": "Crawl the target app within scope from a start URL (or auto-seeded from captured traffic), recording discovered requests as flows so they feed the attack surface. Follows in-scope links only, skips logout/delete, deduped and capped. Optionally crawl as a named session. ACTIVE: scope + approval gated.",
         "parameters": {"type": "object", "properties": {
-            "start_url": {"type": "string"}, "max_pages": {"type": "integer"},
+            "start_url": {"type": "string", "description": "usually omit this to crawl the in-scope target; only set it to a specific in-scope URL"}, "max_pages": {"type": "integer"},
             "depth": {"type": "integer"}, "session": {"type": "string"}}}}},
     {"type": "function", "function": {
         "name": "kb_search",

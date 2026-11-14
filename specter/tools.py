@@ -642,15 +642,29 @@ def spider(ctx: ToolContext, start_url: str = "", max_pages: int = 50,
     """Crawl the app within scope from a start URL, recording discovered requests
     as flows (source=spider) so they feed the attack surface. Follows in-scope
     links only, skips logout/delete links, deduped and capped. Active, gated."""
+    # The model sometimes invents a start_url (e.g. example.com). Ignore anything
+    # out of scope and seed from the real target instead.
+    ignored = ""
+    if start_url and not scope.in_scope(start_url, ctx.settings.scope_hosts):
+        ignored = start_url
+        start_url = ""
     if not start_url:
-        # derive a seed from a captured in-scope flow
+        # derive a seed from a captured in-scope flow (has the right scheme/port)
         for r in db.query("SELECT scheme,host,port FROM flows ORDER BY id"):
             cand = f"{r['scheme']}://{r['host']}:{r['port']}/"
             if scope.in_scope(cand, ctx.settings.scope_hosts):
                 start_url = cand
                 break
+    if not start_url and ctx.settings.scope_hosts:
+        # last resort: build from the scope entry itself
+        h = ctx.settings.scope_hosts[0]
+        host = _host_only(h)
+        port = h.split(":")[1] if ":" in h and h.split(":")[1].isdigit() else ""
+        schm = "https" if port == "443" else "http"
+        portpart = f":{port}" if port and port not in ("80", "443") else ""
+        start_url = f"{schm}://{host}{portpart}/"
     if not start_url:
-        return {"error": "no start_url and no in-scope captured flow to seed from"}
+        return {"error": "nothing in scope to crawl; add a target to scope first"}
 
     cap = min(int(max_pages), _SPIDER_HARD_CAP)
     _gate(ctx, start_url, f"Spider {start_url} (up to {cap} pages, depth {depth})",
@@ -690,9 +704,11 @@ def spider(ctx: ToolContext, start_url: str = "", max_pages: int = 50,
                 if link not in visited and scope.in_scope(link, ctx.settings.scope_hosts):
                     queue.append((link, d + 1))
     audit.log("spider", start=start_url, pages=len(visited), cap=cap)
+    note = "discovered requests are now in the traffic/attack surface"
+    if ignored:
+        note = f"ignored out-of-scope start_url '{ignored}'; crawled {start_url} instead. " + note
     return {"start": start_url, "pages_crawled": len(visited),
-            "capped": len(visited) >= cap, "results": found[:100],
-            "note": "discovered requests are now in the traffic/attack surface"}
+            "capped": len(visited) >= cap, "results": found[:100], "note": note}
 
 
 # registry: name -> (func, is_active)
