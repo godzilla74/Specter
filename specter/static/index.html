@@ -105,6 +105,10 @@
   .finding{padding:10px 12px;border-bottom:1px solid var(--line)}
   .finding .t{font-weight:600;margin:2px 0}
   .finding .n{color:var(--dim);font-size:12px}
+  .fgh{display:flex;align-items:center;gap:7px;padding:8px 12px;cursor:pointer;background:var(--panel2);border-bottom:1px solid var(--line);position:sticky;top:0}
+  .fgh:hover{background:var(--panel)}
+  .fgh .fgca{color:var(--dim);width:12px}
+  .fgroup{border-bottom:1px solid var(--line)}
   .finding[onclick]:hover{background:var(--panel2)}
   .overlay{position:fixed;inset:0;background:rgba(0,0,0,.6);display:none;align-items:center;justify-content:center;z-index:50}
   .overlay.show{display:flex}
@@ -507,6 +511,8 @@ async function refreshFlows(){const d=await (await fetch('/api/flows')).json();
   if(!d.flows.length){$('flowRows').innerHTML='<tr><td colspan="8"><div class="emptyhint">No traffic captured yet.<br><b>1.</b> Click <b>Proxy: off</b> up top to start it. <b>2.</b> Trust the CA (<b>CA cert</b>). <b>3.</b> Point your browser proxy at '+(state.proxy||'127.0.0.1:8080')+' and browse your target.</div></td></tr>';}}
 let flagged=new Map();  // flow_id -> {sev, count}
 let lastFindSig='';
+let lastFindings=[];
+let findOpen={};
 const SEVRANK={info:0,low:1,medium:2,high:3,critical:4};
 async function refreshFindings(){const d=await (await fetch('/api/findings')).json();
   $('findCount').textContent=d.count;
@@ -519,18 +525,36 @@ async function refreshFindings(){const d=await (await fetch('/api/findings')).js
   const _sig=JSON.stringify(d.findings.map(f=>[f.id,f.severity,f.status,f.flow_id,f.title]));
   if(_sig===lastFindSig)return;  // unchanged: don't clobber an open Explain panel
   lastFindSig=_sig;
-  $('findList').innerHTML=d.findings.map(f=>`<div class="finding">
+  lastFindings=d.findings;
+  renderFindingsList();}
+function findingCard(f){return `<div class="finding">
     <span class="sev ${f.severity}">${f.severity}</span>
-    <div class="t"${f.flow_id?` onclick="openFromFinding(${f.flow_id},${f.id})" style="cursor:pointer"`:''}>#${f.id} ${f.title}${f.flow_id?' <span class="kv">\u2192 view request</span>':''}</div>
-    <div class="n">${f.category||''}${f.flow_id?(' \u00b7 flow '+f.flow_id):''} \u00b7 ${f.status}</div>
-    ${f.notes?('<div class="n">'+f.notes+'</div>'):''}
+    <div class="t"${f.flow_id?` onclick="openFromFinding(${f.flow_id},${f.id})" style="cursor:pointer"`:''}>#${f.id} ${esc(f.title)}${f.flow_id?' <span class="kv">\u2192 view request</span>':''}</div>
+    <div class="n">${esc(f.category||'')}${f.flow_id?(' \u00b7 flow '+f.flow_id):''} \u00b7 ${f.status}</div>
+    ${f.notes?('<div class="n">'+esc(f.notes)+'</div>'):''}
     <div style="margin-top:6px;display:flex;gap:6px">
       <button onclick="toggleExplain(${f.id},'${f.category||'default'}')">Explain</button>
       <button onclick="kbAddFinding(${f.id})">Save to KB</button>
       ${f.flow_id?`<button onclick="confirmFinding('${f.category||''}',${f.flow_id},${f.id})">Confirm this</button>`:''}
     </div>
-    <div class="explain" id="exp-${f.id}" style="display:none"></div></div>`).join('')
-    ||'<div class="emptyhint">No findings yet.<br>Turn on <b>auto-triage</b> (top bar) to raise candidates automatically as you browse, or ask the agent in chat, e.g. <i>"map the attack surface and flag anything worth testing"</i>.</div>';}
+    <div class="explain" id="exp-${f.id}" style="display:none"></div></div>`;}
+function toggleGroup(c){findOpen[c]=(findOpen[c]===false);renderFindingsList();}
+function renderFindingsList(){
+  const fs=lastFindings||[];
+  if(!fs.length){$('findList').innerHTML='<div class="emptyhint">No findings yet.<br>Turn on <b>auto-triage</b> (top bar) to raise candidates automatically as you browse, or ask the agent in chat, e.g. <i>"map the attack surface and flag anything worth testing"</i>.</div>';return;}
+  const groups={};
+  for(const f of fs){const c=f.category||'other';(groups[c]=groups[c]||[]).push(f);}
+  const maxSev=a=>Math.max(...a.map(x=>SEVRANK[x.severity]||0));
+  const cats=Object.keys(groups).sort((a,b)=>maxSev(groups[b])-maxSev(groups[a])||a.localeCompare(b));
+  $('findList').innerHTML=cats.map(c=>{
+    const items=groups[c].slice().sort((a,b)=>(SEVRANK[b.severity]||0)-(SEVRANK[a.severity]||0));
+    const open=findOpen[c]!==false;
+    const topSev=['info','low','medium','high','critical'][maxSev(items)]||'info';
+    return `<div class="fgroup"><div class="fgh" onclick="toggleGroup('${c}')">
+      <span class="fgca">${open?'\u25be':'\u25b8'}</span><span class="fflag ${topSev}">\u2691</span>
+      <b>${esc(c)}</b> <span class="kv">(${items.length})</span></div>
+      <div class="fgbody" style="display:${open?'block':'none'}">${items.map(findingCard).join('')}</div></div>`;
+  }).join('');}
 
 async function openFlow(id){tab('detail');
   const d=await (await fetch('/api/flow/'+id)).json();const x=d.detail,s=d.scan;
