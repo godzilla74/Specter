@@ -268,6 +268,10 @@ async function runCommand(line){addMsg('user',line);
     else if(cmd==='scope'&&(sub==='add'||sub==='rm')){await post('/api/scope',{action:sub,host:val});addMsg('tool',`scope ${sub} ${val}`);loadState();}
     else if(cmd==='exclude'&&(sub==='add'||sub==='rm')){await post('/api/exclude',{action:sub,host:val});addMsg('tool',`exclude ${sub} ${val}`);loadState();}
     else if(cmd==='session'){await post('/api/session_label',{label:sub||'none'});addMsg('tool',`capture session label: ${sub||'none'}`);loadState();}
+    else if(cmd==='kb'){
+      if(sub==='reindex'){addMsg('tool','reindexing knowledge base...');const r=await post('/api/kb/reindex',{});
+        addMsg('tool',r.ok?`KB reindexed: ${r.chunks} chunks from ${r.files} file(s) via ${r.model}`:('KB reindex failed: '+r.error+(r.hint?(' ('+r.hint+')'):'')));}
+      else{const r=await (await fetch('/api/kb/stats')).json();addMsg('tool',`KB: ${r.chunks} chunks from ${r.files} file(s) [${r.sources.join(', ')||'empty'}] model ${r.model}`);}}
     else{addMsg('err',`unknown command /${cmd} (try /help). Plain text goes to the agent.`);}
   }catch(e){addMsg('err','command failed: '+e);}}
 async function clearFindings(){if(!confirm('Clear all findings? (captured traffic is kept)'))return;
@@ -281,6 +285,8 @@ const COMMANDS=[
   {insert:'/exclude add ',label:'/exclude add <host>',desc:'Drop a host from capture (noise filter)'},
   {insert:'/exclude rm ',label:'/exclude rm <host>',desc:'Stop excluding a host'},
   {insert:'/session ',label:'/session <name|none>',desc:'Set the capture auth label (anon/user/admin)'},
+  {insert:'/kb',label:'/kb',desc:'Knowledge base stats (RAG)'},
+  {insert:'/kb reindex',label:'/kb reindex',desc:'Re-embed the knowledge/ folder into the KB'},
   {insert:'/help',label:'/help',desc:'List available commands'},
 ];
 let cmdSel=0, cmdMatches=[];

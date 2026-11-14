@@ -46,6 +46,15 @@ CREATE TABLE IF NOT EXISTS sessions (
     created     REAL NOT NULL
 );
 
+CREATE TABLE IF NOT EXISTS kb (
+    id          INTEGER PRIMARY KEY AUTOINCREMENT,
+    path        TEXT NOT NULL,
+    chunk_idx   INTEGER NOT NULL,
+    text        TEXT NOT NULL,
+    embedding   TEXT NOT NULL,
+    dim         INTEGER
+);
+
 CREATE TABLE IF NOT EXISTS findings (
     id          INTEGER PRIMARY KEY AUTOINCREMENT,
     ts          REAL NOT NULL,

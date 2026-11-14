@@ -76,6 +76,12 @@ TOOLS = [
         "parameters": {"type": "object", "properties": {
             "flow_id": {"type": "integer"}}, "required": ["flow_id"]}}},
     {"type": "function", "function": {
+        "name": "kb_search",
+        "description": "Search the local knowledge base (testing methodology, remediation guidance, and past findings) for material relevant to a query. Use it when deciding what to test on an app, or how to explain or remediate a finding. Passive.",
+        "parameters": {"type": "object", "properties": {
+            "query": {"type": "string"}, "k": {"type": "integer"}},
+            "required": ["query"]}}},
+    {"type": "function", "function": {
         "name": "llm_test",
         "description": "Test an LLM-backed endpoint for prompt injection and system-prompt leakage. Substitutes a request field with canary-bearing injection payloads; if the canary is echoed back, the model obeyed injected input. Use `field` for the prompt/message field (JSON body, OpenAI-style messages, query, or form). ACTIVE: scope + approval gated.",
         "parameters": {"type": "object", "properties": {
@@ -105,7 +111,8 @@ the operator's configured scope; active actions outside scope are refused by \
 the system automatically, so never attempt them.
 
 Your workflow:
-1. Orient with map_attack_surface, then search_history / get_flow / passive_scan.
+1. Orient with map_attack_surface, then search_history / get_flow / passive_scan. \
+Consult kb_search for methodology and remediation guidance when useful.
 2. Form concrete hypotheses (IDOR, broken authz, SSRF, reflection/XSS, secrets, \
 injection) tied to specific flow ids. For active confirmation use the dedicated \
 tools: sqli_test, ssrf_test, auth_test, llm_test (for AI/LLM-backed endpoints: \

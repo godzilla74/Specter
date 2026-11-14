@@ -608,6 +608,22 @@ def llm_test(ctx: ToolContext, flow_id: int, field: str = "message",
             "verdict": "; ".join(verdict) or "no injection or leak observed"}
 
 
+def kb_search(ctx: ToolContext, query: str, k: int = 4) -> dict:
+    """Search the local knowledge base (methodology, past findings, remediation)
+    for guidance relevant to a query. Passive; uses the local embedding model."""
+    from . import rag
+    try:
+        hits = rag.search(query, k)
+    except Exception as e:
+        return {"error": f"knowledge base unavailable: {e}",
+                "hint": "ensure Ollama is running and the embed model is pulled "
+                        "(ollama pull nomic-embed-text), then reindex the KB"}
+    if not hits:
+        return {"results": [], "note": "knowledge base is empty; add docs to the "
+                "knowledge/ folder and reindex"}
+    return {"results": hits}
+
+
 # registry: name -> (func, is_active)
 REGISTRY = {
     "map_attack_surface": (map_attack_surface, False),
@@ -624,4 +640,5 @@ REGISTRY = {
     "ssrf_test": (ssrf_test, True),
     "auth_test": (auth_test, True),
     "llm_test": (llm_test, True),
+    "kb_search": (kb_search, False),
 }

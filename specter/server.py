@@ -18,7 +18,7 @@ from fastapi import FastAPI, WebSocket, WebSocketDisconnect
 from fastapi.responses import HTMLResponse, JSONResponse, Response
 from pydantic import BaseModel
 
-from . import audit, ca, config, db, knowledge, proxy_ctl, report
+from . import audit, ca, config, db, knowledge, proxy_ctl, rag, report
 from .agent import Agent
 from .tools import ToolContext, list_findings
 
@@ -110,6 +110,20 @@ def set_model(body: ModelBody) -> dict:
     SETTINGS.model = body.model
     SETTINGS.save()
     return {"model": SETTINGS.model}
+
+
+@app.get("/api/kb/stats")
+def kb_stats() -> dict:
+    return rag.stats()
+
+
+@app.post("/api/kb/reindex")
+def kb_reindex() -> dict:
+    try:
+        return {"ok": True, **rag.reindex()}
+    except Exception as e:
+        return {"ok": False, "error": str(e),
+                "hint": "start Ollama and run: ollama pull " + rag.EMBED_MODEL}
 
 
 @app.get("/api/state")
