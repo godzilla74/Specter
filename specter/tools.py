@@ -477,6 +477,67 @@ def sqli_test(ctx: ToolContext, flow_id: int, param: str, location: str = "query
             "verdict": "likely SQL injection" if signals else "no SQLi signal observed"}
 
 
+def xss_test(ctx: ToolContext, flow_id: int, param: str, location: str = "query") -> dict:
+    """Probe one parameter for reflected XSS with a unique marker. Deterministic:
+    checks whether the marker reflects and whether HTML-breaking characters
+    survive unencoded. Files an 'xss' finding itself when confirmed so it can't
+    be mislabeled. Active, scope+approval gated."""
+    import secrets
+    rows = db.query("SELECT * FROM flows WHERE id=?", (flow_id,))
+    if not rows:
+        return {"error": f"no flow {flow_id}"}
+    r = rows[0]
+    base_url = f"{r['scheme']}://{r['host']}:{r['port']}{r['path']}"
+    _gate(ctx, base_url, f"Reflected-XSS probe on '{param}' of {r['method']} {base_url}",
+          f"unique-marker reflection + encoding check, location={location}")
+    headers = {k: v for k, v in json.loads(r["req_headers"] or "[]")
+               if k.lower() not in ("content-length", "host")}
+    body = r["req_body"] or None
+
+    marker = "spx" + secrets.token_hex(4)
+    probe = marker + '"><svg/onload=confirm(1)>'
+    res = send(r["method"], _build_url(r, param, probe, location), headers, body)
+    if not res.get("ok"):
+        return {"param": param, "error": res.get("error", "request failed")}
+    text = _decode(res.get("body", b""))
+
+    reflected = marker in text
+    raw_full = probe in text                       # whole payload survived unencoded
+    enc_near = reflected and (("&lt;" in text) or ("&quot;" in text) or ("%3C" in text))
+    ctype = (res.get("headers") or {}).get("Content-Type", "")
+
+    if raw_full:
+        verdict = "likely reflected XSS: payload reflected unencoded in response"
+        sev = "high"
+    elif reflected and not enc_near:
+        verdict = "reflected unencoded (marker echoed raw); confirm context by hand"
+        sev = "medium"
+    elif reflected and enc_near:
+        verdict = "reflected but special characters are HTML-encoded (not exploitable as-is)"
+        sev = "low"
+    else:
+        verdict = "no reflection observed for this parameter"
+        sev = None
+
+    finding_id = None
+    if sev in ("high", "medium"):
+        _poc = payloads.WORDLISTS.get("xss") or [probe]
+        poc_payload = _poc[0]
+        res_f = add_finding(
+            ctx,
+            title=f"Reflected XSS in '{param}' on {r['path']}",
+            severity=sev, category="xss", flow_id=flow_id,
+            notes=(f"Parameter '{param}' ({location}) reflects a unique marker into the "
+                   f"response{' with HTML metacharacters intact' if raw_full else ''}. "
+                   f"Content-Type: {ctype or 'unknown'}. Manual PoC payload: {poc_payload}"))
+        finding_id = res_f.get("finding_id")
+
+    audit.log("xss_test", flow_id=flow_id, param=param, reflected=reflected, raw=raw_full)
+    return {"param": param, "location": location, "reflected": reflected,
+            "unencoded": raw_full, "content_type": ctype,
+            "verdict": verdict, "severity": sev, "finding_id": finding_id}
+
+
 def ssrf_test(ctx: ToolContext, flow_id: int, param: str, location: str = "query",
               oast: bool = False, oast_url: str = "") -> dict:
     """Test a parameter for SSRF by injecting a callback URL and watching for the
@@ -1005,6 +1066,7 @@ REGISTRY = {
     "multi_session_diff": (multi_session_diff, True),
     "fuzz": (fuzz, True),
     "sqli_test": (sqli_test, True),
+    "xss_test": (xss_test, True),
     "ssrf_test": (ssrf_test, True),
     "auth_test": (auth_test, True),
     "llm_test": (llm_test, True),

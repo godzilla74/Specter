@@ -64,6 +64,13 @@ TOOLS = [
             "location": {"type": "string", "enum": ["query"]}},
             "required": ["flow_id", "param"]}}},
     {"type": "function", "function": {
+        "name": "xss_test",
+        "description": "Probe one parameter for REFLECTED XSS. Injects a unique marker with HTML-breaking characters and checks whether they reflect unencoded; files an 'xss' finding itself when confirmed. Use this for the reflected-input / XSS playbook, not sqli_test or an IDOR check. ACTIVE: scope + approval gated.",
+        "parameters": {"type": "object", "properties": {
+            "flow_id": {"type": "integer"}, "param": {"type": "string"},
+            "location": {"type": "string", "enum": ["query"]}},
+            "required": ["flow_id", "param"]}}},
+    {"type": "function", "function": {
         "name": "ssrf_test",
         "description": "Test a parameter for SSRF. Default uses a local canary (same-host/internal only). Set oast=true to use a public webhook.site callback with automatic polling (confirms SSRF on real external targets, no infra). Or pass oast_url to inject your own Burp/interactsh collaborator (also catches DNS-only). ACTIVE: scope + approval gated.",
         "parameters": {"type": "object", "properties": {
@@ -138,7 +145,7 @@ Your workflow:
 Consult kb_search for methodology and remediation guidance when useful.
 2. Form concrete hypotheses (IDOR, broken authz, SSRF, reflection/XSS, secrets, \
 injection) tied to specific flow ids. For active confirmation use the dedicated \
-tools: sqli_test, ssrf_test, auth_test, llm_test (for AI/LLM-backed endpoints: \
+tools: sqli_test, xss_test (reflected XSS), ssrf_test, auth_test, llm_test (for AI/LLM-backed endpoints: \
 prompt injection and system-prompt leak), multi_session_diff, and fuzz (with a \
 built-in wordlist_name where useful).
 3. Before any ACTIVE action (replay, fuzz, multi_session_diff) state plainly, in \
@@ -193,7 +200,7 @@ Rules:
 - Exactly one Action per message, and nothing after the Action Input line.
 - Action Input must be valid one-line JSON (e.g. {"flow_id": 12, "param": "q"}).
 - Use only the tools listed below. Do not invent tools or arguments.
-- ACTIVE tools (replay, fuzz, multi_session_diff, sqli_test, ssrf_test,
+- ACTIVE tools (replay, fuzz, multi_session_diff, sqli_test, xss_test, ssrf_test,
   auth_test, llm_test) send traffic and require operator approval; propose them
   the same way and the system will ask the operator.
 

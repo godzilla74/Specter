@@ -52,8 +52,8 @@
   .explain{border:1px solid var(--line);border-radius:8px;padding:12px 14px;margin:10px 0;background:var(--panel2)}
   .explain p{margin:5px 0;font-size:13px} .explain b{color:var(--accent)}
   main{flex:1;display:flex;min-height:0}
-  .col{display:flex;flex-direction:column;min-height:0}
-  .chat{flex:0 0 42%;border-right:1px solid var(--line)}
+  .col{display:flex;flex-direction:column;min-height:0;min-width:0}
+  .chat{flex:0 0 42%;border-right:1px solid var(--line);min-width:0;overflow:hidden}
   .chat{position:relative}
   .cmdmenu{position:absolute;left:12px;right:12px;bottom:58px;background:var(--panel);
     border:1px solid var(--line);border-radius:8px;padding:4px;z-index:40;display:none;
@@ -65,8 +65,8 @@
   .cmdmenu .ci span{color:var(--dim);font-size:12px}
 
   .right{flex:1;min-width:0}
-  .msgs{flex:1;overflow-y:auto;padding:16px;display:flex;flex-direction:column;gap:12px}
-  .m{max-width:92%;padding:10px 13px;border-radius:10px;font-size:14px;line-height:1.5;white-space:pre-wrap;word-wrap:break-word}
+  .msgs{flex:1;overflow-y:auto;overflow-x:hidden;padding:16px;display:flex;flex-direction:column;gap:12px;min-width:0}
+  .m{max-width:92%;min-width:0;padding:10px 13px;border-radius:10px;font-size:14px;line-height:1.5;white-space:pre-wrap;word-wrap:break-word;overflow-wrap:anywhere}
   .m.user{align-self:flex-end;background:var(--accent);color:#0d0f14}
   .m.bot{align-self:flex-start;background:var(--panel2);border:1px solid var(--line)}
   .m.tool{align-self:flex-start;background:transparent;border:1px dashed var(--line);
@@ -74,7 +74,7 @@
   .m.err{align-self:flex-start;background:rgba(255,92,122,.12);border:1px solid var(--red);color:var(--red);font-size:13px}
   .m.result{align-self:flex-start;background:transparent;border:1px solid var(--line);max-width:92%;padding:6px 10px}
   .m.result .rh{color:var(--cyan);font-family:var(--mono);font-size:11px;margin-bottom:4px}
-  .m.result pre{margin:0;background:var(--bg);border:1px solid var(--line);border-radius:6px;padding:8px;font-size:11.5px;max-height:260px;overflow:auto;white-space:pre-wrap}
+  .m.result pre{margin:0;background:var(--bg);border:1px solid var(--line);border-radius:6px;padding:8px;font-size:11.5px;max-height:260px;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere}
   .m.typing{align-self:flex-start;background:var(--panel2);border:1px solid var(--line);display:flex;gap:4px;align-items:center;padding:12px 14px}
   .m.typing i{width:7px;height:7px;border-radius:50%;background:var(--dim);display:inline-block;animation:bounce 1.2s infinite ease-in-out}
   .m.typing i:nth-child(2){animation-delay:.15s} .m.typing i:nth-child(3){animation-delay:.3s}
@@ -197,7 +197,7 @@
       <button onclick="pbRun('Spider the target app within scope to discover more endpoints, then summarize what new endpoints were found. If few endpoints are found, run it again at a higher depth.')">Run</button></div>
       <div class="card"><h4>Map the attack surface</h4><p>Get an overview of endpoints, params, tech, and IDOR candidates.</p><button onclick="pbRun('Map the attack surface and summarize the most interesting endpoints to test.')">Run</button></div>
       <div class="card"><h4>Broken access control / IDOR</h4><p>Find endpoints with object IDs and check them across your anon/user/admin sessions.</p><button onclick="pbRun('Find endpoints that reference object IDs and run a multi-session diff on the most promising one to check for broken access control. Set up sessions first if needed.')">Run</button></div>
-      <div class="card"><h4>Reflected input / XSS</h4><p>Look for request values echoed into responses.</p><button onclick="pbRun('Search the captured traffic for parameters whose values are reflected in responses, and tell me which are worth testing for XSS.')">Run</button></div>
+      <div class="card"><h4>Reflected input / XSS</h4><p>Look for request values echoed into responses.</p><button onclick="pbRun('Find parameters whose values are reflected in responses, then run xss_test on each reflected parameter to confirm reflected XSS. Report only XSS results; do not run IDOR, SQLi, or other checks.')">Run</button></div>
       <div class="card"><h4>Secrets in responses</h4><p>Scan responses for leaked keys or tokens.</p><button onclick="pbRun('Scan captured responses for secrets like API keys, tokens, or private keys, and report any hits with the flow id.')">Run</button></div>
       <div class="card"><h4>Security headers &amp; cookies</h4><p>Review missing headers and weak cookie flags.</p><button onclick="pbRun('Review the main responses for missing security headers and insecure cookie flags, and summarize what is missing.')">Run</button></div>
       <div class="card"><h4>LLM / prompt injection</h4><p>For AI-backed endpoints: test the prompt field for injection and system-prompt leakage.</p><button onclick="pbRun('Find any LLM-backed endpoints in the traffic (fields like prompt/message/input) and run llm_test on the most likely one to check for prompt injection and system-prompt leakage.')">Run</button></div>
