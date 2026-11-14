@@ -637,6 +637,26 @@ def _spider_links(html: str, base: str) -> set:
     return urls
 
 
+_SPIDER_ASSET = re.compile(r"\.(?:js|css|png|jpe?g|gif|svg|ico|woff2?|ttf|eot|map|mp4|webp)(?:$|\?)", re.I)
+_SPIDER_PATH = re.compile(r"""["'`](/[A-Za-z0-9_\-./]{2,120})["'`]""")
+
+
+def _spider_endpoints(text: str) -> set:
+    """Pull API-looking path literals out of a body (JS bundles, JSON, HTML).
+    This is what finds SPA/API endpoints that never appear as HTML links."""
+    out = set()
+    for m in _SPIDER_PATH.finditer(text[:300000]):
+        path = m.group(1).split("#")[0].split("?")[0]
+        if "//" in path or _SPIDER_ASSET.search(path):
+            continue
+        if any(c in path for c in "<>{} "):
+            continue
+        if len(path) < 2 or path == "/":
+            continue
+        out.add(path)
+    return out
+
+
 def spider(ctx: ToolContext, start_url: str = "", max_pages: int = 50,
            depth: int = 2, session: str = "") -> dict:
     """Crawl the app within scope from a start URL, recording discovered requests
@@ -699,9 +719,19 @@ def spider(ctx: ToolContext, start_url: str = "", max_pages: int = 50,
                        duration_ms=res["duration_ms"], source="spider")
         found.append({"url": url, "status": res["status"], "len": res["len"]})
         ct = next((v for k, v in res["headers"].items() if k.lower() == "content-type"), "")
-        if d < depth and "html" in ct.lower():
-            for link in _spider_links(_decode(res["body"]), url):
-                if link not in visited and scope.in_scope(link, ctx.settings.scope_hosts):
+        body_text = _decode(res["body"])
+        if d < depth:
+            base_root = f"{sp.scheme}://{sp.hostname}:{sp.port or (443 if sp.scheme == 'https' else 80)}"
+            cand = set()
+            if "html" in ct.lower():
+                cand |= _spider_links(body_text, url)
+            # endpoint paths from any text body (JS bundles are where SPA APIs hide)
+            if "html" in ct.lower() or "javascript" in ct.lower() or "json" in ct.lower() or url.endswith(".js"):
+                for path in _spider_endpoints(body_text):
+                    cand.add(base_root + path)
+            for link in cand:
+                if (link not in visited and scope.in_scope(link, ctx.settings.scope_hosts)
+                        and not _SPIDER_SKIP.search(link)):
                     queue.append((link, d + 1))
     audit.log("spider", start=start_url, pages=len(visited), cap=cap)
     note = "discovered requests are now in the traffic/attack surface"
