@@ -215,6 +215,26 @@ def add_finding(ctx: ToolContext, title: str, severity: str, category: str = "",
     sev = severity.lower()
     if sev not in ("info", "low", "medium", "high", "critical"):
         return {"error": "severity must be info|low|medium|high|critical"}
+    # dedup: one finding per (category, endpoint) or exact title, across flows
+    dup = None
+    flow_row = None
+    if flow_id:
+        _fr = db.query("SELECT * FROM flows WHERE id=?", (flow_id,))
+        flow_row = _fr[0] if _fr else None
+    if flow_row is not None:
+        drows = db.query(
+            "SELECT fnd.id FROM findings fnd JOIN flows fl ON fnd.flow_id=fl.id "
+            "WHERE fnd.category=? AND fl.host=? AND fl.path=?",
+            (category, flow_row["host"], flow_row["path"]))
+        if drows:
+            dup = drows[0]["id"]
+    if dup is None:
+        trows = db.query("SELECT id FROM findings WHERE title=?", (title,))
+        if trows:
+            dup = trows[0]["id"]
+    if dup is not None:
+        return {"finding_id": dup, "duplicate": True, "title": title}
+
     evidence = None
     if flow_id:
         rows = db.query("SELECT * FROM flows WHERE id=?", (flow_id,))
