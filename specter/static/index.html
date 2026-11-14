@@ -70,6 +70,9 @@
   tbody tr:hover{background:var(--panel2)}
   td.path{white-space:normal;word-break:break-all;font-family:var(--mono);color:var(--cyan)}
   tr.hl{background:rgba(196,92,255,.16)!important;box-shadow:inset 3px 0 0 var(--accent)}
+  .fflag{margin-right:5px;font-size:12px}
+  .fflag.critical,.fflag.high{color:var(--red)} .fflag.medium{color:var(--amber)}
+  .fflag.low,.fflag.info{color:var(--cyan)}
   .meth{font-family:var(--mono);font-weight:600}
   .st2{color:var(--green)} .st3{color:var(--cyan)} .st4{color:var(--amber)} .st5{color:var(--red)}
   .sev{font-size:11px;font-weight:700;text-transform:uppercase;padding:1px 6px;border-radius:4px}
@@ -330,11 +333,21 @@ async function refreshFlows(){const d=await (await fetch('/api/flows')).json();
   $('flowRows').innerHTML=d.flows.map(f=>{
     const sc=f.status?('st'+String(f.status)[0]):'';
     const hl=(f.id===highlightFlow)?' class="hl"':'';
-    return `<tr id="flow-${f.id}"${hl} onclick="openFlow(${f.id})" oncontextmenu="showCtx(event,${f.id},'${f.method}','${f.host}','${(f.path||'').replace(/'/g,"")}')"><td>${f.id}</td><td class="kv">${f.session||''}</td>
+    const fl=flagged.get(f.id);
+    const flag=fl?`<span class="fflag ${fl.sev}" title="${fl.count} finding(s), ${fl.sev}">\u2691</span>`:'';
+    return `<tr id="flow-${f.id}"${hl} onclick="openFlow(${f.id})" oncontextmenu="showCtx(event,${f.id},'${f.method}','${f.host}','${(f.path||'').replace(/'/g,"")}')"><td>${flag}${f.id}</td><td class="kv">${f.session||''}</td>
       <td class="meth">${f.method}</td><td>${f.host}</td><td class="path">${f.path}</td>
       <td class="${sc}">${f.status||''}</td><td class="kv">${f.resp_len??''}</td></tr>`;}).join('');}
+let flagged=new Map();  // flow_id -> {sev, count}
+const SEVRANK={info:0,low:1,medium:2,high:3,critical:4};
 async function refreshFindings(){const d=await (await fetch('/api/findings')).json();
   $('findCount').textContent=d.count;
+  const fm=new Map();
+  for(const f of d.findings){if(!f.flow_id)continue;
+    const cur=fm.get(f.flow_id);
+    if(!cur||SEVRANK[f.severity]>SEVRANK[cur.sev]){fm.set(f.flow_id,{sev:f.severity,count:(cur?cur.count:0)+1});}
+    else{cur.count++;}}
+  flagged=fm;
   $('findList').innerHTML=d.findings.map(f=>`<div class="finding"${f.flow_id?` onclick="openFromFinding(${f.flow_id},${f.id})" style="cursor:pointer"`:''}>
     <span class="sev ${f.severity}">${f.severity}</span>
     <div class="t">#${f.id} ${f.title}</div>
@@ -399,8 +412,8 @@ async function ctxAct(a){const f=ctxFlow;$('ctxMenu').classList.remove('show');i
   else if(a==='saveauth'){saveAuthFromFlow(f.id);}}
 function chatSend(text){if(!ws||ws.readyState!==1){addMsg('err','not connected to agent');return;}
   addMsg('user',text);ws.send(JSON.stringify({type:'chat',text}));tab('detail');}
-connect();loadState();refreshFlows();refreshFindings();refreshSessions();
-setInterval(async()=>{if(state.auto_triage){try{await post('/api/triage',{});}catch(e){}}refreshFlows();refreshFindings();},3500);
+connect();loadState();refreshFindings().then(refreshFlows);refreshSessions();
+setInterval(async()=>{if(state.auto_triage){try{await post('/api/triage',{});}catch(e){}}await refreshFindings();refreshFlows();},3500);
 </script>
 <div class="ctxmenu" id="ctxMenu">
   <button onclick="ctxAct('ask')">Ask agent about this</button>
