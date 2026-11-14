@@ -185,6 +185,66 @@ def session_label(body: LabelBody) -> dict:
     return {"active_session": lbl}
 
 
+@app.get("/api/sessions")
+def sessions_list() -> dict:
+    rows = db.query("SELECT name,note,cookie,auth FROM sessions ORDER BY name")
+    return {"sessions": [
+        {"name": r["name"], "note": r["note"],
+         "has_cookie": bool(r["cookie"]), "has_auth": bool(r["auth"])}
+        for r in rows]}
+
+
+class SessionBody(BaseModel):
+    name: str
+    cookie: str = ""
+    auth: str = ""
+    note: str = ""
+
+
+@app.post("/api/sessions")
+def sessions_set(body: SessionBody) -> dict:
+    from .tools import set_session_creds
+    set_session_creds(ToolContext(settings=SETTINGS), name=body.name,
+                      cookie=body.cookie, auth=body.auth, note=body.note)
+    return sessions_list()
+
+
+class SessionFromFlow(BaseModel):
+    name: str
+    flow_id: int
+
+
+@app.post("/api/sessions/from_flow")
+def sessions_from_flow(body: SessionFromFlow) -> dict:
+    import json as _json
+    from .tools import set_session_creds
+    rows = db.query("SELECT req_headers FROM flows WHERE id=?", (body.flow_id,))
+    if not rows:
+        return {"error": f"no flow {body.flow_id}"}
+    cookie = auth = ""
+    for k, v in _json.loads(rows[0]["req_headers"] or "[]"):
+        if k.lower() == "cookie":
+            cookie = v
+        elif k.lower() == "authorization":
+            auth = v
+    if not cookie and not auth:
+        return {"error": "that request carried no Cookie or Authorization header"}
+    set_session_creds(ToolContext(settings=SETTINGS), name=body.name,
+                      cookie=cookie, auth=auth, note=f"captured from flow {body.flow_id}")
+    return {"ok": True, "name": body.name,
+            "has_cookie": bool(cookie), "has_auth": bool(auth), **sessions_list()}
+
+
+class SessionDelete(BaseModel):
+    name: str
+
+
+@app.post("/api/sessions/delete")
+def sessions_delete(body: SessionDelete) -> dict:
+    db.execute("DELETE FROM sessions WHERE name=?", (body.name,))
+    return sessions_list()
+
+
 @app.get("/api/flows")
 def flows(limit: int = 200) -> dict:
     rows = db.query(

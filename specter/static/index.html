@@ -104,6 +104,7 @@
     <span id="triToggle" class="toggle" onclick="toggleTriage()">...</span></div>
   <div class="ctl"><span id="connDot" class="dot no"></span><span id="connTxt">connecting</span></div>
   <div style="flex:1"></div>
+  <button class="ghost" onclick="openSess()">Sessions <span id="sessCount" class="kv"></span></button>
   <button class="ghost" onclick="openExcl()">Excludes <span id="exclCount" class="kv"></span></button>
   <button class="ghost" onclick="openCA()">CA cert</button>
   <button class="ghost" onclick="openProxy()">Start proxy</button>
@@ -165,6 +166,21 @@
   </div>
 </div>
 
+<div class="overlay" id="sessOv" onclick="if(event.target===this)this.classList.remove('show')">
+  <div class="modal">
+    <h3 style="color:var(--accent)">Auth sessions</h3>
+    <div class="kv" style="margin-bottom:10px">Define auth contexts (anon / user / admin) so the agent can diff the same request across privilege levels. Easiest: right-click a captured request from that user and pick "Save auth as session". Or paste a Cookie / Authorization header below.</div>
+    <div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:8px">
+      <input type="text" id="sName" placeholder="name (anon/user/admin)" style="width:150px"/>
+      <input type="text" id="sCookie" placeholder="Cookie header (optional)" style="flex:1;min-width:160px"/>
+      <input type="text" id="sAuth" placeholder="Authorization header (optional)" style="flex:1;min-width:160px"/>
+      <button class="primary" onclick="addSess()">Save</button>
+    </div>
+    <div id="sessList"></div>
+    <div class="row"><button onclick="document.getElementById('sessOv').classList.remove('show')">Close</button></div>
+  </div>
+</div>
+
 <script>
 let ws, state={}, curApproval=null;
 const $=id=>document.getElementById(id);
@@ -213,6 +229,26 @@ function renderExcl(){const n=(state.exclude||[]).length;$('exclCount').textCont
     `<span class="chip" style="margin:3px 4px"><b>${h}</b><span class="x" onclick="rmExcl('${h}')">\u2715</span></span>`).join('')
     ||'<span class="kv">none</span>';}
 function openExcl(){renderExcl();$('exclOv').classList.add('show');}
+let sessions=[];
+async function refreshSessions(){const d=await (await fetch('/api/sessions')).json();sessions=d.sessions||[];
+  $('sessCount').textContent=sessions.length?('('+sessions.length+')'):'';renderSess();}
+function renderSess(){const el=$('sessList');if(!el)return;
+  el.innerHTML=sessions.map(x=>`<div class="finding" style="display:flex;justify-content:space-between;align-items:center">
+    <div><b>${x.name}</b> <span class="kv">${x.has_cookie?'cookie':''}${x.has_cookie&&x.has_auth?' + ':''}${x.has_auth?'auth':''}${(!x.has_cookie&&!x.has_auth)?'no creds':''}</span>
+    ${x.note?('<div class="n">'+x.note+'</div>'):''}</div>
+    <button onclick="delSess('${x.name}')">remove</button></div>`).join('')
+    ||'<div class="kv">no sessions yet</div>';}
+function openSess(){refreshSessions();$('sessOv').classList.add('show');}
+async function addSess(){const name=$('sName').value.trim();if(!name){alert('name required');return;}
+  const d=await post('/api/sessions',{name,cookie:$('sCookie').value.trim(),auth:$('sAuth').value.trim()});
+  sessions=d.sessions||[];$('sName').value='';$('sCookie').value='';$('sAuth').value='';renderSess();
+  $('sessCount').textContent=sessions.length?('('+sessions.length+')'):'';}
+async function delSess(n){const d=await post('/api/sessions/delete',{name:n});sessions=d.sessions||[];renderSess();
+  $('sessCount').textContent=sessions.length?('('+sessions.length+')'):'';}
+async function saveAuthFromFlow(id){const name=prompt('Save this request auth as which session? (e.g. user, admin)');if(!name)return;
+  const d=await post('/api/sessions/from_flow',{name:name.trim(),flow_id:id});
+  if(d.error){alert(d.error);return;}
+  addMsg('tool',`saved session "${name}" from flow #${id}`);refreshSessions();}
 async function addExcl(){const h=$('exclIn').value.trim();if(!h)return;
   const r=await post('/api/exclude',{action:'add',host:h});state.exclude=r.exclude;$('exclIn').value='';renderExcl();}
 async function rmExcl(h){const r=await post('/api/exclude',{action:'rm',host:h});state.exclude=r.exclude;renderExcl();}
@@ -275,10 +311,11 @@ async function ctxAct(a){const f=ctxFlow;$('ctxMenu').classList.remove('show');i
   else if(a==='replay'){chatSend(`Replay flow #${f.id} and tell me what changed.`);}
   else if(a==='scan'||a==='detail'){openFlow(f.id);}
   else if(a==='scope'){await post('/api/scope',{action:'add',host:f.host});loadState();}
-  else if(a==='exclude'){await post('/api/exclude',{action:'add',host:f.host});loadState();}}
+  else if(a==='exclude'){await post('/api/exclude',{action:'add',host:f.host});loadState();}
+  else if(a==='saveauth'){saveAuthFromFlow(f.id);}}
 function chatSend(text){if(!ws||ws.readyState!==1){addMsg('err','not connected to agent');return;}
   addMsg('user',text);ws.send(JSON.stringify({type:'chat',text}));tab('detail');}
-connect();loadState();refreshFlows();refreshFindings();
+connect();loadState();refreshFlows();refreshFindings();refreshSessions();
 setInterval(async()=>{if(state.auto_triage){try{await post('/api/triage',{});}catch(e){}}refreshFlows();refreshFindings();},3500);
 </script>
 <div class="ctxmenu" id="ctxMenu">
@@ -291,6 +328,8 @@ setInterval(async()=>{if(state.auto_triage){try{await post('/api/triage',{});}ca
   <div class="sepr"></div>
   <button onclick="ctxAct('scope')">Add host to scope</button>
   <button onclick="ctxAct('exclude')">Exclude this host</button>
+  <div class="sepr"></div>
+  <button onclick="ctxAct('saveauth')">Save auth as session...</button>
 </div>
 </body>
 </html>

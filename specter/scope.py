@@ -28,7 +28,7 @@ def matches_any(url_or_host: str, patterns: list[str]) -> bool:
     if not host:
         return False
     for allowed in patterns:
-        a = allowed.lower().lstrip("*.").rstrip(".")
+        a = _host_of(allowed.lower().lstrip("*."))
         if not a:
             continue
         if host == a or host.endswith("." + a):
