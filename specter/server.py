@@ -84,6 +84,34 @@ def explain(category: str) -> dict:
     return knowledge.explain(category)
 
 
+@app.get("/api/models")
+def models() -> dict:
+    try:
+        import ollama
+        data = ollama.Client(host=config.OLLAMA_HOST).list()
+        raw = data.get("models") if isinstance(data, dict) else getattr(data, "models", [])
+        names = []
+        for m in raw or []:
+            n = (m.get("model") or m.get("name")) if isinstance(m, dict) else \
+                (getattr(m, "model", None) or getattr(m, "name", None))
+            if n:
+                names.append(n)
+        return {"models": names, "current": SETTINGS.model}
+    except Exception as e:
+        return {"models": [], "current": SETTINGS.model, "error": str(e)}
+
+
+class ModelBody(BaseModel):
+    model: str
+
+
+@app.post("/api/model")
+def set_model(body: ModelBody) -> dict:
+    SETTINGS.model = body.model
+    SETTINGS.save()
+    return {"model": SETTINGS.model}
+
+
 @app.get("/api/state")
 def state() -> dict:
     return {

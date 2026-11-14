@@ -37,9 +37,10 @@ class Agent:
     def chat(self, user_text: str, on_tool=None, max_rounds: int = 20) -> str:
         """Run one user turn to completion (through any tool calls)."""
         self.messages.append({"role": "user", "content": user_text})
+        model = self.ctx.settings.model or self.model
         seen: dict[str, int] = {}
         for _ in range(max_rounds):
-            resp = self.client.chat(model=self.model, messages=self.messages,
+            resp = self.client.chat(model=model, messages=self.messages,
                                     tools=schemas.TOOLS,
                                     options={"temperature": 0.3})
             msg = resp["message"]
@@ -75,7 +76,7 @@ class Agent:
                 })
         # round budget exhausted: force a tools-free summary so the turn still lands
         try:
-            final = self.client.chat(model=self.model, messages=self.messages,
+            final = self.client.chat(model=model, messages=self.messages,
                                      options={"temperature": 0.3})
             return (final["message"].get("content")
                     or "(stopped after many tool calls; no summary produced)")
