@@ -167,14 +167,22 @@ Rules:
   auth_test, llm_test) send traffic and require operator approval; propose them
   the same way and the system will ask the operator.
 
-Example of a correct exchange:
-User: list the findings
-Thought: I need to call the tool to get the findings.
+CRITICAL: After "Action Input:" you STOP. Do not write "Observation:" or a
+"Final Answer:" in the same message — the system runs the tool and sends you the
+real Observation. Never invent an Observation; using a made-up result is a
+serious error.
+
+Turn 1 — you send ONLY this, then stop:
+Thought: I need the findings from the tool.
 Action: list_findings
 Action Input: {}
-Observation: {"count": 2, "findings": [{"id": 6, "severity": "low", "title": "idor-candidate GET /rest/basket/6"}, {"id": 7, "severity": "low", "title": "idor-candidate GET /rest/products/1/reviews"}]}
-Thought: I have the results; I will summarize them for the operator.
-Final Answer: There are 2 findings, both low-severity IDOR candidates: basket/6 and products/1/reviews.
+
+Turn 2 — the system sends you the real result:
+Observation: {"count": 2, "findings": [{"id": 6, "severity": "low", "title": "idor GET /rest/basket/6"}]}
+
+Turn 3 — now you summarize the REAL observation:
+Thought: I have the actual results.
+Final Answer: There are 2 findings, both low-severity IDOR candidates.
 
 Available tools:
 {MANIFEST}

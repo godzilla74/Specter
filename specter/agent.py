@@ -41,21 +41,26 @@ def _extract_json(raw: str) -> dict | None:
 
 
 def _parse_react(text: str):
-    """Return ('final', answer) | ('action', name, args) | ('action_bad', name) | None."""
-    mfin = re.search(r"(?is)Final Answer:\s*(.+)$", text)
+    """Return ('final', answer) | ('action', name, args) | ('action_bad', name) | None.
+
+    An Action always takes priority: chat models often hallucinate their own
+    'Observation:' and 'Final Answer:' in the same message. We run the real tool
+    and ignore anything the model wrote after the Action Input JSON.
+    """
     mact = re.search(r"(?is)Action:\s*([A-Za-z_][A-Za-z0-9_]*)", text)
-    # Final Answer wins only if it comes without a later Action
-    if mfin and not (mact and mact.start() > mfin.start()):
-        return ("final", mfin.group(1).strip())
-    if mact:
+    mfin = re.search(r"(?is)Final Answer:\s*(.+)$", text)
+    if mact and (mfin is None or mact.start() < mfin.start()):
         name = mact.group(1).strip()
-        mi = re.search(r"(?is)Action Input:\s*(.+)$", text[mact.end():])
+        tail = text[mact.end():]
+        mi = re.search(r"(?is)Action Input:\s*(.+?)(?:\n\s*Observation:|\n\s*Final Answer:|$)", tail)
         if not mi:
             return ("action_bad", name)
         args = _extract_json(mi.group(1))
         if args is None:
             return ("action_bad", name)
         return ("action", name, args)
+    if mfin:
+        return ("final", mfin.group(1).strip())
     return None
 
 
