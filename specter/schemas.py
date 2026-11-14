@@ -84,6 +84,14 @@ TOOLS = [
             "depth": {"type": "integer", "description": "omit to use the configured default; if endpoints_found is small, re-run with a higher depth (3-4)"},
             "session": {"type": "string"}}}}},
     {"type": "function", "function": {
+        "name": "jwt_attack",
+        "description": "Crack a weak HMAC (HS*) JWT secret from a wordlist and/or forge a modified token. Local only; use replay to actually send the forged token. Pass token or flow_id; set_claims to forge (e.g. {\"role\":\"admin\"}); force_alg=\"none\" to try an unsigned-token forgery. Passive.",
+        "parameters": {"type": "object", "properties": {
+            "token": {"type": "string"}, "flow_id": {"type": "integer"},
+            "set_claims": {"type": "object", "description": "claims to merge into the forged token"},
+            "secret": {"type": "string"}, "wordlist": {"type": "array", "items": {"type": "string"}},
+            "force_alg": {"type": "string"}}}}},
+    {"type": "function", "function": {
         "name": "jwt_decode",
         "description": "Decode a JSON Web Token (header + claims) and flag security issues (alg=none, no/long expiry, authorization claims). Pass a token, or a flow_id to extract the first JWT from that flow. Passive.",
         "parameters": {"type": "object", "properties": {

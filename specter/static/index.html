@@ -552,8 +552,12 @@ function _b64urlJson(seg){try{let s=seg.replace(/-/g,'+').replace(/_/g,'/');whil
   return JSON.parse(decodeURIComponent(escape(atob(s))));}catch(e){return null;}}
 function findJwts(text){const re=/eyJ[A-Za-z0-9_-]{5,}\.eyJ[A-Za-z0-9_-]{5,}\.[A-Za-z0-9_-]*/g;
   return [...new Set((text||'').match(re)||[])];}
+let _jwts=[];
+function jwtAttack(i){const tok=_jwts[i];if(!tok)return;
+  chatSend('Attack this JWT: '+tok+' -- crack the HMAC secret against common wordlists; if cracked (or if alg=none), forge a token with role=admin using jwt_attack, then show me the forged token.');}
 function jwtPanel(tok){const parts=tok.split('.');const H=_b64urlJson(parts[0]),P=_b64urlJson(parts[1]);
   if(!H||!P)return '';const now=Math.floor(Date.now()/1000);let flags=[];
+  const idx=_jwts.push(tok)-1;
   if((H.alg||'').toLowerCase()==='none')flags.push('alg=none: signature not verified');
   if((H.alg||'').toLowerCase().startsWith('hs'))flags.push('HMAC: test for a weak server secret');
   if(!('exp' in P))flags.push('no exp (may never expire)');
@@ -563,8 +567,9 @@ function jwtPanel(tok){const parts=tok.split('.');const H=_b64urlJson(parts[0]),
   return `<div class="explain"><div class="rh">\u2699 JWT decoded</div>
     <div class="kv">alg=${esc(H.alg)} typ=${esc(H.typ||'')}${parts[2]?'':' (no signature)'}</div>
     <pre>${esc(JSON.stringify(P,null,2))}</pre>
-    ${flags.length?('<div class="n" style="color:var(--amber)">'+flags.map(esc).join(' \u00b7 ')+'</div>'):''}</div>`;}
-function renderJwts(text){const toks=findJwts(text);if(!toks.length)return '';
+    ${flags.length?('<div class="n" style="color:var(--amber)">'+flags.map(esc).join(' \u00b7 ')+'</div>'):''}
+    <div style="margin-top:6px"><button onclick="jwtAttack(${idx})">Crack / forge admin token</button></div></div>`;}
+function renderJwts(text){_jwts=[];const toks=findJwts(text);if(!toks.length)return '';
   return '<h4>JWTs found</h4>'+toks.map(jwtPanel).join('');}
 function pretty(body){if(!body)return '';const s=body.trim();
   if((s[0]==='{'||s[0]==='[')){try{return JSON.stringify(JSON.parse(s),null,2);}catch(e){}}
