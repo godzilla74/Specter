@@ -15,7 +15,7 @@ import re
 import time
 from dataclasses import dataclass
 from typing import Callable
-from urllib.parse import urlencode, urlsplit, parse_qsl
+from urllib.parse import urlencode, urlsplit, parse_qsl, urljoin
 
 import http.server
 import socket
@@ -624,6 +624,77 @@ def kb_search(ctx: ToolContext, query: str, k: int = 4) -> dict:
     return {"results": hits}
 
 
+_SPIDER_SKIP = re.compile(r"(logout|sign[-_]?out|/delete|/remove|/destroy)", re.I)
+_SPIDER_HARD_CAP = 200
+
+
+def _spider_links(html: str, base: str) -> set:
+    urls = set()
+    for m in re.finditer(r"""(?:href|src|action)\s*=\s*["']([^"'#>\s]+)["']""", html, re.I):
+        u = urljoin(base, m.group(1)).split("#")[0]
+        if u.startswith("http"):
+            urls.add(u)
+    return urls
+
+
+def spider(ctx: ToolContext, start_url: str = "", max_pages: int = 50,
+           depth: int = 2, session: str = "") -> dict:
+    """Crawl the app within scope from a start URL, recording discovered requests
+    as flows (source=spider) so they feed the attack surface. Follows in-scope
+    links only, skips logout/delete links, deduped and capped. Active, gated."""
+    if not start_url:
+        # derive a seed from a captured in-scope flow
+        for r in db.query("SELECT scheme,host,port FROM flows ORDER BY id"):
+            cand = f"{r['scheme']}://{r['host']}:{r['port']}/"
+            if scope.in_scope(cand, ctx.settings.scope_hosts):
+                start_url = cand
+                break
+    if not start_url:
+        return {"error": "no start_url and no in-scope captured flow to seed from"}
+
+    cap = min(int(max_pages), _SPIDER_HARD_CAP)
+    _gate(ctx, start_url, f"Spider {start_url} (up to {cap} pages, depth {depth})",
+          f"crawls in-scope links{' as session '+session if session else ''}")
+
+    headers = {"User-Agent": "Specter-Spider"}
+    if session:
+        headers.update(_session_creds(session))
+
+    visited: set = set()
+    found = []
+    queue = [(start_url, 0)]
+    while queue and len(visited) < cap:
+        url, d = queue.pop(0)
+        if url in visited or not scope.in_scope(url, ctx.settings.scope_hosts):
+            continue
+        if _SPIDER_SKIP.search(url):
+            continue
+        visited.add(url)
+        res = send("GET", url, headers)
+        if not res.get("ok"):
+            found.append({"url": url, "error": res.get("error")})
+            continue
+        sp = urlsplit(url)
+        db.insert_flow(session=session or None, method="GET", scheme=sp.scheme,
+                       host=sp.hostname, port=sp.port or (443 if sp.scheme == "https" else 80),
+                       path=sp.path or "/", query=sp.query or None,
+                       req_headers=json.dumps(list(headers.items())), req_body=b"",
+                       status=res["status"],
+                       resp_headers=json.dumps(list(res["headers"].items())),
+                       resp_body=res["body"][:524288], resp_len=res["len"],
+                       duration_ms=res["duration_ms"], source="spider")
+        found.append({"url": url, "status": res["status"], "len": res["len"]})
+        ct = next((v for k, v in res["headers"].items() if k.lower() == "content-type"), "")
+        if d < depth and "html" in ct.lower():
+            for link in _spider_links(_decode(res["body"]), url):
+                if link not in visited and scope.in_scope(link, ctx.settings.scope_hosts):
+                    queue.append((link, d + 1))
+    audit.log("spider", start=start_url, pages=len(visited), cap=cap)
+    return {"start": start_url, "pages_crawled": len(visited),
+            "capped": len(visited) >= cap, "results": found[:100],
+            "note": "discovered requests are now in the traffic/attack surface"}
+
+
 # registry: name -> (func, is_active)
 REGISTRY = {
     "map_attack_surface": (map_attack_surface, False),
@@ -640,5 +711,6 @@ REGISTRY = {
     "ssrf_test": (ssrf_test, True),
     "auth_test": (auth_test, True),
     "llm_test": (llm_test, True),
+    "spider": (spider, True),
     "kb_search": (kb_search, False),
 }

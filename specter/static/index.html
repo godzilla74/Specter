@@ -185,6 +185,7 @@
     </div>
     <div class="pane" id="pane-findings"><div style="padding:6px 10px;border-bottom:1px solid var(--line);display:flex;justify-content:flex-end"><button class="ghost" onclick="clearFindings()">Clear findings</button></div><div id="findList"></div></div>
     <div class="pane pb" id="pane-playbook">
+      <div class="card"><h4>Spider / crawl the app</h4><p>Auto-discover endpoints by crawling in-scope links, feeding the attack surface.</p><button onclick="pbRun('Spider the target app within scope to discover more endpoints, then summarize what new endpoints were found.')">Run</button></div>
       <div class="card"><h4>Map the attack surface</h4><p>Get an overview of endpoints, params, tech, and IDOR candidates.</p><button onclick="pbRun('Map the attack surface and summarize the most interesting endpoints to test.')">Run</button></div>
       <div class="card"><h4>Broken access control / IDOR</h4><p>Find endpoints with object IDs and check them across your anon/user/admin sessions.</p><button onclick="pbRun('Find endpoints that reference object IDs and run a multi-session diff on the most promising one to check for broken access control. Set up sessions first if needed.')">Run</button></div>
       <div class="card"><h4>Reflected input / XSS</h4><p>Look for request values echoed into responses.</p><button onclick="pbRun('Search the captured traffic for parameters whose values are reflected in responses, and tell me which are worth testing for XSS.')">Run</button></div>
