@@ -34,9 +34,10 @@ class Agent:
             # scope/approval refusals and bad args all surface here as data
             return {"error": f"{type(e).__name__}: {e}"}
 
-    def chat(self, user_text: str, on_tool=None, max_rounds: int = 12) -> str:
+    def chat(self, user_text: str, on_tool=None, max_rounds: int = 20) -> str:
         """Run one user turn to completion (through any tool calls)."""
         self.messages.append({"role": "user", "content": user_text})
+        seen: dict[str, int] = {}
         for _ in range(max_rounds):
             resp = self.client.chat(model=self.model, messages=self.messages,
                                     tools=schemas.TOOLS,
@@ -57,9 +58,26 @@ class Agent:
                         args = {}
                 if on_tool:
                     on_tool(name, args)
-                result = self._dispatch(name, args)
+                sig = name + json.dumps(args, sort_keys=True, default=str)
+                seen[sig] = seen.get(sig, 0) + 1
+                if seen[sig] >= 3:
+                    # model is stuck repeating the same call; feed it back a nudge
+                    result = {"error": "You already called this with identical "
+                              "arguments and the result has not changed. Stop "
+                              "repeating it. If a tool returned an error (e.g. no "
+                              "sessions defined), tell the operator what is needed "
+                              "instead of retrying. Otherwise summarize your findings."}
+                else:
+                    result = self._dispatch(name, args)
                 self.messages.append({
                     "role": "tool", "name": name,
                     "content": json.dumps(result, default=str)[:12000],
                 })
-        return "(stopped: too many tool rounds this turn)"
+        # round budget exhausted: force a tools-free summary so the turn still lands
+        try:
+            final = self.client.chat(model=self.model, messages=self.messages,
+                                     options={"temperature": 0.3})
+            return (final["message"].get("content")
+                    or "(stopped after many tool calls; no summary produced)")
+        except Exception as e:
+            return f"(stopped after {max_rounds} tool rounds: {type(e).__name__})"
