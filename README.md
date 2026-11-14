@@ -113,7 +113,7 @@ python specter.py                          # opens Specter in its own window
 
 Without the desktop deps, `python specter.py` serves the UI in your browser at
 `http://127.0.0.1:8777`. Modes: default = native window, `--web` = headless
-server (open the URL yourself), `--cli` = terminal.
+server (open the URL yourself), `--cli` = terminal. Add `--debug` for verbose logs.
 
 First launch generates the Specter CA. In the UI, the readiness bar walks you
 through it:

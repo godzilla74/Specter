@@ -3,6 +3,7 @@
   specter             native desktop window (falls back to browser)
   specter --web       headless server, open the URL yourself
   specter --cli       terminal chat
+  --debug             verbose logging (model calls, tool dispatch, ReAct parse)
 """
 from __future__ import annotations
 
@@ -18,6 +19,8 @@ def _arg(flag: str, default: str) -> str:
 
 
 def main() -> None:
+    from specter.dbg import setup as _dbg_setup
+    _dbg_setup("--debug" in sys.argv)
     if "--cli" in sys.argv:
         from specter.cli import main as cli_main
         cli_main()

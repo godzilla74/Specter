@@ -11,6 +11,7 @@ import re
 import ollama
 
 from . import config, schemas
+from .dbg import logger as _log
 from .tools import REGISTRY, ToolContext
 
 
@@ -75,14 +76,18 @@ class Agent:
         ]
 
     def _dispatch(self, name: str, args: dict) -> dict:
+        _log.debug("dispatch %s args=%s", name, args)
         entry = REGISTRY.get(name)
         if not entry:
+            _log.debug("unknown tool %s", name)
             return {"error": f"unknown tool {name}"}
         func, _is_active = entry
         try:
-            return func(self.ctx, **args)
+            res = func(self.ctx, **args)
+            _log.debug("result %s -> %s", name, json.dumps(res, default=str)[:300])
+            return res
         except Exception as e:
-            # scope/approval refusals and bad args all surface here as data
+            _log.debug("tool %s raised %s: %s", name, type(e).__name__, e)
             return {"error": f"{type(e).__name__}: {e}"}
 
     def chat(self, user_text: str, on_tool=None, on_result=None, max_rounds: int = 10) -> str:
@@ -105,13 +110,16 @@ class Agent:
         model = self.ctx.settings.model or self.model
         seen: dict[str, int] = {}
         stop = False
-        for _ in range(max_rounds):
+        for _rnd in range(max_rounds):
+            _log.debug("native call #%d model=%s msgs=%d", _rnd + 1, model, len(self.messages))
             resp = self.client.chat(model=model, messages=self.messages,
                                     tools=schemas.TOOLS,
                                     options={"temperature": 0.3})
             msg = resp["message"]
             self.messages.append(msg)
             calls = msg.get("tool_calls") or []
+            _log.debug("native resp: %d tool_calls, content=%r",
+                       len(calls), (msg.get("content") or "")[:200])
             if not calls:
                 return msg.get("content", "")
             for call in calls:
@@ -126,6 +134,7 @@ class Agent:
                 sig = name + json.dumps(args, sort_keys=True, default=str)
                 seen[sig] = seen.get(sig, 0) + 1
                 if seen[sig] >= 2:
+                    _log.debug("native early-stop: repeated %s", name)
                     stop = True
                     break  # repeating the same call -> stop and summarize
                 if on_tool:
@@ -154,12 +163,15 @@ class Agent:
         self.messages.append({"role": "user", "content": user_text})
         model = self.ctx.settings.model or self.model
         seen: dict[str, int] = {}
-        for _ in range(max_rounds):
+        for _rnd in range(max_rounds):
+            _log.debug("react call #%d model=%s msgs=%d", _rnd + 1, model, len(self.messages))
             resp = self.client.chat(model=model, messages=self.messages,
                                     options={"temperature": 0.3})
             content = resp["message"].get("content", "")
             self.messages.append({"role": "assistant", "content": content})
+            _log.debug("react raw: %r", content[:400])
             parsed = _parse_react(content)
+            _log.debug("react parsed: %s", (parsed[0] if parsed else None) if not (parsed and parsed[0]=="action") else f"action {parsed[1]} {parsed[2]}")
             if parsed is None:
                 return content  # model answered in prose, no action
             if parsed[0] == "final":
@@ -174,6 +186,7 @@ class Agent:
             sig = name + json.dumps(args, sort_keys=True, default=str)
             seen[sig] = seen.get(sig, 0) + 1
             if seen[sig] >= 2:
+                _log.debug("react early-stop: repeated %s", name)
                 break  # repeating the same call -> stop and summarize what we have
             if on_tool:
                 on_tool(name, args)
