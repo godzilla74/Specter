@@ -1,2 +1,2 @@
 """Specter: a conversational web app pentesting tool. Local-first, scope-gated."""
-__version__ = "0.2.0"
+__version__ = "0.3.0"
