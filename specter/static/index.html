@@ -506,6 +506,7 @@ async function refreshFlows(){const d=await (await fetch('/api/flows')).json();
       <td class="${sc}">${f.status||''}</td><td class="kv">${f.resp_len??''}</td></tr>`;}).join('');
   if(!d.flows.length){$('flowRows').innerHTML='<tr><td colspan="8"><div class="emptyhint">No traffic captured yet.<br><b>1.</b> Click <b>Proxy: off</b> up top to start it. <b>2.</b> Trust the CA (<b>CA cert</b>). <b>3.</b> Point your browser proxy at '+(state.proxy||'127.0.0.1:8080')+' and browse your target.</div></td></tr>';}}
 let flagged=new Map();  // flow_id -> {sev, count}
+let lastFindSig='';
 const SEVRANK={info:0,low:1,medium:2,high:3,critical:4};
 async function refreshFindings(){const d=await (await fetch('/api/findings')).json();
   $('findCount').textContent=d.count;
@@ -515,6 +516,9 @@ async function refreshFindings(){const d=await (await fetch('/api/findings')).js
     if(!cur||SEVRANK[f.severity]>SEVRANK[cur.sev]){fm.set(f.flow_id,{sev:f.severity,count:(cur?cur.count:0)+1});}
     else{cur.count++;}}
   flagged=fm;
+  const _sig=JSON.stringify(d.findings.map(f=>[f.id,f.severity,f.status,f.flow_id,f.title]));
+  if(_sig===lastFindSig)return;  // unchanged: don't clobber an open Explain panel
+  lastFindSig=_sig;
   $('findList').innerHTML=d.findings.map(f=>`<div class="finding">
     <span class="sev ${f.severity}">${f.severity}</span>
     <div class="t"${f.flow_id?` onclick="openFromFinding(${f.flow_id},${f.id})" style="cursor:pointer"`:''}>#${f.id} ${f.title}${f.flow_id?' <span class="kv">\u2192 view request</span>':''}</div>
