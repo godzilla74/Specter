@@ -80,21 +80,21 @@ class Agent:
             # scope/approval refusals and bad args all surface here as data
             return {"error": f"{type(e).__name__}: {e}"}
 
-    def chat(self, user_text: str, on_tool=None, max_rounds: int = 20) -> str:
+    def chat(self, user_text: str, on_tool=None, on_result=None, max_rounds: int = 20) -> str:
         """Run one user turn to completion. Uses ReAct text protocol when the
         model lacks native tool-calling (settings.react_mode), else native."""
         if self.ctx.settings.react_mode:
-            return self._chat_react(user_text, on_tool, max_rounds)
+            return self._chat_react(user_text, on_tool, on_result, max_rounds)
         try:
-            return self._chat_native(user_text, on_tool, max_rounds)
+            return self._chat_native(user_text, on_tool, on_result, max_rounds)
         except Exception as e:
             if "tool" in str(e).lower() and "support" in str(e).lower():
                 # model can't do native tools -> fall back to ReAct for this session
                 self.ctx.settings.react_mode = True
-                return self._chat_react(user_text, on_tool, max_rounds)
+                return self._chat_react(user_text, on_tool, on_result, max_rounds)
             raise
 
-    def _chat_native(self, user_text: str, on_tool=None, max_rounds: int = 20) -> str:
+    def _chat_native(self, user_text: str, on_tool=None, on_result=None, max_rounds: int = 20) -> str:
         self.messages[0] = {"role": "system", "content": schemas.SYSTEM_PROMPT}
         self.messages.append({"role": "user", "content": user_text})
         model = self.ctx.settings.model or self.model
@@ -130,6 +130,8 @@ class Agent:
                               "instead of retrying. Otherwise summarize your findings."}
                 else:
                     result = self._dispatch(name, args)
+                if on_result:
+                    on_result(name, result)
                 self.messages.append({
                     "role": "tool", "name": name,
                     "content": json.dumps(result, default=str)[:12000],
@@ -144,7 +146,7 @@ class Agent:
             return f"(stopped after {max_rounds} tool rounds: {type(e).__name__})"
 
 
-    def _chat_react(self, user_text: str, on_tool=None, max_rounds: int = 20) -> str:
+    def _chat_react(self, user_text: str, on_tool=None, on_result=None, max_rounds: int = 20) -> str:
         self.messages[0] = {"role": "system", "content": schemas.react_system()}
         self.messages.append({"role": "user", "content": user_text})
         model = self.ctx.settings.model or self.model
@@ -175,6 +177,8 @@ class Agent:
                           "has not changed. Stop repeating it and give a Final Answer."}
             else:
                 result = self._dispatch(name, args)
+            if on_result:
+                on_result(name, result)
             obs = json.dumps(result, default=str)[:6000]
             self.messages.append({"role": "user", "content": f"Observation: {obs}"})
         try:

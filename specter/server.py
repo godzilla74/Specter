@@ -492,6 +492,14 @@ async def ws(websocket: WebSocket) -> None:
         loop.call_soon_threadsafe(outq.put_nowait, {
             "type": "tool", "name": name, "args": preview})
 
+    def on_result(name: str, result) -> None:
+        import json as _json
+        text = _json.dumps(result, indent=2, default=str)
+        truncated = len(text) > 3000
+        loop.call_soon_threadsafe(outq.put_nowait, {
+            "type": "tool_result", "name": name,
+            "text": text[:3000], "truncated": truncated})
+
     ctx = ToolContext(settings=SETTINGS, approve=approve)
     agent = Agent(ctx)
 
@@ -503,7 +511,7 @@ async def ws(websocket: WebSocket) -> None:
     async def run_turn(text: str) -> None:
         busy["on"] = True
         try:
-            result = await loop.run_in_executor(None, lambda: agent.chat(text, on_tool=on_tool))
+            result = await loop.run_in_executor(None, lambda: agent.chat(text, on_tool=on_tool, on_result=on_result))
             await outq.put({"type": "assistant", "text": result})
         except Exception as e:
             await outq.put({"type": "error", "text": f"{type(e).__name__}: {e}"})

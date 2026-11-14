@@ -72,6 +72,9 @@
   .m.tool{align-self:flex-start;background:transparent;border:1px dashed var(--line);
     color:var(--cyan);font-family:var(--mono);font-size:12px;padding:6px 10px}
   .m.err{align-self:flex-start;background:rgba(255,92,122,.12);border:1px solid var(--red);color:var(--red);font-size:13px}
+  .m.result{align-self:flex-start;background:transparent;border:1px solid var(--line);max-width:92%;padding:6px 10px}
+  .m.result .rh{color:var(--cyan);font-family:var(--mono);font-size:11px;margin-bottom:4px}
+  .m.result pre{margin:0;background:var(--bg);border:1px solid var(--line);border-radius:6px;padding:8px;font-size:11.5px;max-height:260px;overflow:auto;white-space:pre-wrap}
   .m.typing{align-self:flex-start;background:var(--panel2);border:1px solid var(--line);display:flex;gap:4px;align-items:center;padding:12px 14px}
   .m.typing i{width:7px;height:7px;border-radius:50%;background:var(--dim);display:inline-block;animation:bounce 1.2s infinite ease-in-out}
   .m.typing i:nth-child(2){animation-delay:.15s} .m.typing i:nth-child(3){animation-delay:.3s}
@@ -276,6 +279,7 @@ function connect(){
         if(Array.isArray(v))v='['+v.length+']';else if(v&&typeof v==='object')v='{…}';
         return k+'='+v;});
       addMsg('tool','⚙ '+m.name+(parts.length?('  '+parts.join(', ')):''));}
+    else if(m.type==='tool_result'){addResult(m.name,m.text,m.truncated);}
     else if(m.type==='error'){hideTyping();addMsg('err',m.text);}
     else if(m.type==='approval_request') showApproval(m);
     refreshFlows();refreshFindings();
@@ -294,6 +298,11 @@ function fmtMsg(txt){
 }
 function addMsg(cls,txt){const d=document.createElement('div');d.className='m '+cls;
   if(cls==='bot'||cls==='err')d.innerHTML=fmtMsg(txt);else d.textContent=txt;
+  const tp=document.getElementById('typing');
+  if(tp)$('msgs').insertBefore(d,tp);else $('msgs').appendChild(d);
+  $('msgs').scrollTop=$('msgs').scrollHeight;}
+function addResult(name,text,truncated){const d=document.createElement('div');d.className='m result';
+  d.innerHTML='<div class="rh">\u2699 '+esc(name)+' result'+(truncated?' (truncated)':'')+'</div><pre>'+esc(text)+'</pre>';
   const tp=document.getElementById('typing');
   if(tp)$('msgs').insertBefore(d,tp);else $('msgs').appendChild(d);
   $('msgs').scrollTop=$('msgs').scrollHeight;}
