@@ -270,13 +270,30 @@ function connect(){
   ws.onmessage=e=>{
     const m=JSON.parse(e.data);
     if(m.type==='assistant'){hideTyping();addMsg('bot',m.text);}
-    else if(m.type==='tool') addMsg('tool','→ '+m.name+'  '+JSON.stringify(m.args));
+    else if(m.type==='tool'){
+      const a=m.args||{};const parts=Object.keys(a).map(k=>{let v=a[k];
+        if(typeof v==='string'&&v.length>40)v=v.slice(0,40)+'…';
+        if(Array.isArray(v))v='['+v.length+']';else if(v&&typeof v==='object')v='{…}';
+        return k+'='+v;});
+      addMsg('tool','⚙ '+m.name+(parts.length?('  '+parts.join(', ')):''));}
     else if(m.type==='error'){hideTyping();addMsg('err',m.text);}
     else if(m.type==='approval_request') showApproval(m);
     refreshFlows();refreshFindings();
   };
 }
-function addMsg(cls,txt){const d=document.createElement('div');d.className='m '+cls;d.textContent=txt;
+function fmtMsg(txt){
+  const tr=(txt||'').trim();
+  if(tr&&(tr[0]==='{'||tr[0]==='[')){try{return '<pre>'+esc(JSON.stringify(JSON.parse(tr),null,2))+'</pre>';}catch(e){}}
+  let s=esc(txt||'');
+  s=s.replace(/```(\w+)?\n?([\s\S]*?)```/g,(m,l,c)=>'<pre>'+c.replace(/\n+$/,'')+'</pre>');
+  s=s.replace(/`([^`\n]+)`/g,'<code>$1</code>');
+  s=s.replace(/^\s{0,3}#{1,4}\s+(.+)$/gm,'<b>$1</b>');
+  s=s.replace(/\*\*([^*\n]+)\*\*/g,'<b>$1</b>');
+  s=s.replace(/^\s*[-*]\s+(.+)$/gm,'&bull; $1');
+  return s;
+}
+function addMsg(cls,txt){const d=document.createElement('div');d.className='m '+cls;
+  if(cls==='bot'||cls==='err')d.innerHTML=fmtMsg(txt);else d.textContent=txt;
   const tp=document.getElementById('typing');
   if(tp)$('msgs').insertBefore(d,tp);else $('msgs').appendChild(d);
   $('msgs').scrollTop=$('msgs').scrollHeight;}
