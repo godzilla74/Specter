@@ -210,11 +210,24 @@ def add_finding(ctx: ToolContext, title: str, severity: str, category: str = "",
     sev = severity.lower()
     if sev not in ("info", "low", "medium", "high", "critical"):
         return {"error": "severity must be info|low|medium|high|critical"}
+    evidence = None
+    if flow_id:
+        rows = db.query("SELECT * FROM flows WHERE id=?", (flow_id,))
+        if rows:
+            r = rows[0]
+            evidence = json.dumps({
+                "flow_id": r["id"], "session": r["session"], "method": r["method"],
+                "url": _flow_url(r), "status": r["status"],
+                "req_headers": json.loads(r["req_headers"] or "[]"),
+                "req_body": _decode(r["req_body"])[:2000],
+                "resp_headers": json.loads(r["resp_headers"] or "[]"),
+                "resp_body": _decode(r["resp_body"])[:2000],
+            }, default=str)
     fid = db.execute(
-        "INSERT INTO findings (ts,title,severity,category,flow_id,extra_flows,notes) "
-        "VALUES (?,?,?,?,?,?,?)",
+        "INSERT INTO findings (ts,title,severity,category,flow_id,extra_flows,notes,evidence) "
+        "VALUES (?,?,?,?,?,?,?,?)",
         (time.time(), title, sev, category, flow_id or None,
-         json.dumps(extra_flows or []), notes))
+         json.dumps(extra_flows or []), notes, evidence))
     audit.log("finding_added", id=fid, title=title, severity=sev)
     return {"finding_id": fid, "title": title, "severity": sev}
 

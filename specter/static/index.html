@@ -272,7 +272,7 @@ async function refreshFlows(){const d=await (await fetch('/api/flows')).json();
       <td class="${sc}">${f.status||''}</td><td class="kv">${f.resp_len??''}</td></tr>`;}).join('');}
 async function refreshFindings(){const d=await (await fetch('/api/findings')).json();
   $('findCount').textContent=d.count;
-  $('findList').innerHTML=d.findings.map(f=>`<div class="finding"${f.flow_id?` onclick="openFromFinding(${f.flow_id})" style="cursor:pointer"`:''}>
+  $('findList').innerHTML=d.findings.map(f=>`<div class="finding"${f.flow_id?` onclick="openFromFinding(${f.flow_id},${f.id})" style="cursor:pointer"`:''}>
     <span class="sev ${f.severity}">${f.severity}</span>
     <div class="t">#${f.id} ${f.title}</div>
     <div class="n">${f.category||''} ${f.flow_id?('· flow '+f.flow_id+' \u2192 view request'):''} · ${f.status}</div>
@@ -305,10 +305,23 @@ function openProxy(){$('infoTitle').textContent='Start the capturing proxy';
 
 let ctxFlow=null;
 let highlightFlow=null;
-async function openFromFinding(id){highlightFlow=id;tab('traffic');await refreshFlows();
-  const row=document.getElementById('flow-'+id);
-  if(row){row.scrollIntoView({block:'center',behavior:'smooth'});}
-  else{openFlow(id);}}  // older flow not in the latest page -> fall back to detail
+async function openFromFinding(flowId,findingId){highlightFlow=flowId;tab('traffic');await refreshFlows();
+  const row=document.getElementById('flow-'+flowId);
+  if(row){row.scrollIntoView({block:'center',behavior:'smooth'});return;}
+  // flow not in the live table (older or cleared) -> show the finding's saved evidence
+  showFindingEvidence(findingId);}
+async function showFindingEvidence(findingId){tab('detail');
+  const d=await (await fetch('/api/finding/'+findingId)).json();
+  if(d.error||!d.evidence){$('detailBody').innerHTML='<div style="padding:14px;color:var(--dim)">The request for this finding is no longer in captured traffic, and no evidence snapshot was saved (older finding).</div>';return;}
+  const x=d.evidence,hdr=a=>(a||[]).map(([k,v])=>k+': '+v).join('\n');
+  $('detailBody').innerHTML=`
+    <div class="kv">finding #${d.id} evidence ${d.flow_live?'(flow still captured)':'(flow was cleared; showing saved snapshot)'}</div>
+    <div class="t" style="font-family:var(--mono);color:var(--cyan);word-break:break-all;margin:6px 0">${x.method} ${x.url}</div>
+    <div class="kv">status ${x.status} · session ${x.session||'none'}</div>
+    <h4>Request headers</h4><pre>${esc(hdr(x.req_headers))}</pre>
+    ${x.req_body?('<h4>Request body</h4><pre>'+esc(x.req_body)+'</pre>'):''}
+    <h4>Response headers</h4><pre>${esc(hdr(x.resp_headers))}</pre>
+    <h4>Response body</h4><pre>${esc(x.resp_body||'')}</pre>`;}
 function showCtx(e,id,method,host,path){e.preventDefault();ctxFlow={id,method,host,path};
   const m=$('ctxMenu');m.style.left=Math.min(e.clientX,window.innerWidth-220)+'px';
   m.style.top=Math.min(e.clientY,window.innerHeight-260)+'px';m.classList.add('show');}

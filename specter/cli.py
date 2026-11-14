@@ -123,11 +123,16 @@ def _cmd(line: str, ctx: ToolContext, agent: Agent) -> bool:
         wipe_f = "findings" in arg.lower()
         conn = db.connect()
         with conn:
-            nf = conn.execute("DELETE FROM flows").rowcount
-            nfind = conn.execute("DELETE FROM findings").rowcount if wipe_f else 0
+            if wipe_f:
+                nfind = conn.execute("DELETE FROM findings").rowcount
+                nf = conn.execute("DELETE FROM flows").rowcount
+            else:
+                nfind = 0
+                nf = conn.execute("DELETE FROM flows WHERE id NOT IN "
+                                  "(SELECT flow_id FROM findings WHERE flow_id IS NOT NULL)").rowcount
         conn.close()
         audit.log("clear", flows=nf, findings=nfind)
-        console.print(f"[green]cleared[/] {nf} flows" + (f", {nfind} findings" if wipe_f else ""))
+        console.print(f"[green]cleared[/] {nf} flows" + (f", {nfind} findings" if wipe_f else " (kept evidence flows)"))
     else:
         console.print(f"[red]unknown command[/] {cmd}  (try /help)")
     return True

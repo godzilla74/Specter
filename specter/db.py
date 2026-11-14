@@ -55,7 +55,8 @@ CREATE TABLE IF NOT EXISTS findings (
     flow_id     INTEGER,                -- primary evidence
     extra_flows TEXT,                   -- json list of supporting flow ids
     notes       TEXT,
-    status      TEXT DEFAULT 'open'     -- open|confirmed|false_positive
+    status      TEXT DEFAULT 'open',    -- open|confirmed|false_positive
+    evidence    TEXT                    -- json snapshot of the request/response
 );
 """
 
@@ -71,6 +72,10 @@ def init() -> None:
     conn = connect()
     with conn:
         conn.executescript(SCHEMA)
+        # migrate older DBs that predate the evidence column
+        cols = [r[1] for r in conn.execute("PRAGMA table_info(findings)").fetchall()]
+        if "evidence" not in cols:
+            conn.execute("ALTER TABLE findings ADD COLUMN evidence TEXT")
     conn.close()
 
 

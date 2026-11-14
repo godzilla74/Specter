@@ -101,11 +101,20 @@ class ClearBody(BaseModel):
 def clear(body: ClearBody) -> dict:
     conn = db.connect()
     with conn:
-        nf = conn.execute("DELETE FROM flows").rowcount
-        nfind = conn.execute("DELETE FROM findings").rowcount if body.findings else 0
+        if body.findings:
+            nfind = conn.execute("DELETE FROM findings").rowcount
+            nf = conn.execute("DELETE FROM flows").rowcount
+            kept = 0
+        else:
+            nfind = 0
+            # keep flows that back a finding so evidence + diff stay usable
+            nf = conn.execute(
+                "DELETE FROM flows WHERE id NOT IN "
+                "(SELECT flow_id FROM findings WHERE flow_id IS NOT NULL)").rowcount
+            kept = conn.execute("SELECT count(*) FROM flows").fetchone()[0]
     conn.close()
-    audit.log("clear", flows=nf, findings=nfind)
-    return {"cleared_flows": nf, "cleared_findings": nfind}
+    audit.log("clear", flows=nf, findings=nfind, kept=kept)
+    return {"cleared_flows": nf, "cleared_findings": nfind, "kept_flows": kept}
 
 
 class ApprovalBody(BaseModel):
@@ -265,6 +274,23 @@ def flow_detail(flow_id: int) -> JSONResponse:
 @app.get("/api/findings")
 def findings() -> dict:
     return list_findings(ToolContext(settings=SETTINGS))
+
+
+@app.get("/api/finding/{fid}")
+def finding_detail(fid: int) -> JSONResponse:
+    import json as _json
+    rows = db.query("SELECT * FROM findings WHERE id=?", (fid,))
+    if not rows:
+        return JSONResponse({"error": f"no finding {fid}"}, status_code=404)
+    r = rows[0]
+    ev = _json.loads(r["evidence"]) if r["evidence"] else None
+    live = False
+    if r["flow_id"]:
+        live = bool(db.query("SELECT 1 FROM flows WHERE id=?", (r["flow_id"],)))
+    return JSONResponse({
+        "id": r["id"], "title": r["title"], "severity": r["severity"],
+        "category": r["category"], "flow_id": r["flow_id"], "status": r["status"],
+        "notes": r["notes"], "evidence": ev, "flow_live": live})
 
 
 @app.get("/api/ca")
