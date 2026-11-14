@@ -1,0 +1,4 @@
+# Native desktop window. Install in addition to requirements.txt:
+#   pip install -r requirements-desktop.txt
+# On macOS this pulls pyobjc and uses the built-in WebKit (no extra system deps).
+pywebview>=5.0

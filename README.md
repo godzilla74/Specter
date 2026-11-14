@@ -101,8 +101,13 @@ embedding model can be overridden with `SPECTER_EMBED_MODEL`.
 
 ```bash
 pip install -r requirements.txt
-python specter.py                     # web UI at http://127.0.0.1:8777
+pip install -r requirements-desktop.txt   # optional: native desktop window
+python specter.py                          # opens Specter in its own window
 ```
+
+Without the desktop deps, `python specter.py` serves the UI in your browser at
+`http://127.0.0.1:8777`. Modes: default = native window, `--web` = headless
+server (open the URL yourself), `--cli` = terminal.
 
 First launch generates the Specter CA. In the UI, the readiness bar walks you
 through it:
@@ -147,6 +152,21 @@ Type `/` in the chat for an autocompleting palette. Available:
 Settings live in `~/.specter/config.json` (scope, excludes, approval, model,
 auto-triage, fuzz cap). Env overrides: `SPECTER_DATA`, `SPECTER_MODEL`,
 `SPECTER_EMBED_MODEL`, `OLLAMA_HOST`, `SPECTER_PROXY_HOST`, `SPECTER_PROXY_PORT`.
+
+## Packaging
+
+Specter installs as a normal Python package with a `specter` command:
+
+```bash
+pip install .
+pip install ".[desktop]"     # with the native window
+specter                      # launch
+```
+
+The UI runs in a native window via pywebview (macOS uses the built-in WebKit, no
+extra system dependencies). To build a standalone, double-click app bundle,
+PyInstaller works against `specter/app.py` as the entry point; bundle
+`specter/static` and `specter/wordlists` as data. Ollama still runs separately.
 
 ## Scope and authorization
 

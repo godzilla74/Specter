@@ -1,0 +1,28 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "specter-pentest"
+version = "0.3.0"
+description = "Conversational, local-first web and LLM penetration testing"
+requires-python = ">=3.10"
+dependencies = [
+    "mitmproxy>=10.3.0",
+    "ollama>=0.3.0",
+    "rich>=13.7.0",
+    "fastapi>=0.111.0",
+    "uvicorn[standard]>=0.30.0",
+]
+
+[project.optional-dependencies]
+desktop = ["pywebview>=5.0"]
+
+[project.scripts]
+specter = "specter.app:main"
+
+[tool.setuptools]
+packages = ["specter"]
+
+[tool.setuptools.package-data]
+specter = ["static/*", "wordlists/*"]
