@@ -637,20 +637,31 @@ def _spider_links(html: str, base: str) -> set:
     return urls
 
 
-_SPIDER_ASSET = re.compile(r"\.(?:js|css|png|jpe?g|gif|svg|ico|woff2?|ttf|eot|map|mp4|webp)(?:$|\?)", re.I)
-_SPIDER_PATH = re.compile(r"""["'`](/[A-Za-z0-9_\-./]{2,120})["'`]""")
+_SPIDER_ASSET = re.compile(r"\.(?:js|css|png|jpe?g|gif|svg|ico|woff2?|ttf|eot|map|mp4|webp|html?)(?:$|\?)", re.I)
+# quoted string that is a path: leading-slash OR a relative API-looking route
+_SPIDER_PATH = re.compile(r"""["'`](/?[A-Za-z0-9_\-./]{2,120})["'`]""")
+# relative routes (no leading slash) only count if they look like an API
+_SPIDER_API_HINT = re.compile(
+    r"^(?:rest|api|graphql|socket\.io|v\d+|auth|admin|users?|products?|orders?|"
+    r"basket|feedback|wallet|cards?|addresses?|deliverys?|complaints?|reviews?|"
+    r"captcha|metrics|i18n|security)(?:/|$)", re.I)
 
 
 def _spider_endpoints(text: str) -> set:
     """Pull API-looking path literals out of a body (JS bundles, JSON, HTML).
-    This is what finds SPA/API endpoints that never appear as HTML links."""
+    Catches both absolute ("/rest/x") and relative ("rest/x") routes - SPA
+    frameworks like Angular often write API paths relative to a base href."""
     out = set()
-    for m in _SPIDER_PATH.finditer(text[:300000]):
+    for m in _SPIDER_PATH.finditer(text[:400000]):
         path = m.group(1).split("#")[0].split("?")[0]
         if "//" in path or _SPIDER_ASSET.search(path):
             continue
         if any(c in path for c in "<>{} "):
             continue
+        if not path.startswith("/"):
+            if not _SPIDER_API_HINT.match(path):
+                continue  # ignore random relative strings; keep API-looking ones
+            path = "/" + path
         if len(path) < 2 or path == "/":
             continue
         out.add(path)
