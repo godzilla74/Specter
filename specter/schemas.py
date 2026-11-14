@@ -84,6 +84,11 @@ TOOLS = [
             "depth": {"type": "integer", "description": "omit to use the configured default; if endpoints_found is small, re-run with a higher depth (3-4)"},
             "session": {"type": "string"}}}}},
     {"type": "function", "function": {
+        "name": "jwt_decode",
+        "description": "Decode a JSON Web Token (header + claims) and flag security issues (alg=none, no/long expiry, authorization claims). Pass a token, or a flow_id to extract the first JWT from that flow. Passive.",
+        "parameters": {"type": "object", "properties": {
+            "token": {"type": "string"}, "flow_id": {"type": "integer"}}}}},
+    {"type": "function", "function": {
         "name": "kb_search",
         "description": "Search the local knowledge base (testing methodology, remediation guidance, and past findings) for material relevant to a query. Use it when deciding what to test on an app, or how to explain or remediate a finding. Passive.",
         "parameters": {"type": "object", "properties": {

@@ -543,9 +543,29 @@ async function openFlow(id){tab('detail');
     <h4>Request headers</h4><pre>${esc(hdr(x.req_headers||[]))}</pre>
     ${x.req_body?('<h4>Request body</h4><pre>'+esc(pretty(x.req_body))+'</pre>'):''}
     <h4>Response headers</h4><pre>${esc(hdr(x.resp_headers||[]))}</pre>
-    <h4>Response body</h4><pre>${esc(pretty(x.resp_body||''))}</pre>`;}
+    <h4>Response body</h4><pre>${esc(pretty(x.resp_body||''))}</pre>`;
+  const jtext=[hdr(x.req_headers||[]),x.req_body||'',hdr(x.resp_headers||[]),x.resp_body||''].join('\n');
+  $('detailBody').innerHTML+=renderJwts(jtext);}
 function esc(s){return (s||'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');}
 function fmtTime(ts){if(!ts)return '';try{return new Date(ts*1000).toLocaleTimeString([],{hour12:false});}catch(e){return '';}}
+function _b64urlJson(seg){try{let s=seg.replace(/-/g,'+').replace(/_/g,'/');while(s.length%4)s+='=';
+  return JSON.parse(decodeURIComponent(escape(atob(s))));}catch(e){return null;}}
+function findJwts(text){const re=/eyJ[A-Za-z0-9_-]{5,}\.eyJ[A-Za-z0-9_-]{5,}\.[A-Za-z0-9_-]*/g;
+  return [...new Set((text||'').match(re)||[])];}
+function jwtPanel(tok){const parts=tok.split('.');const H=_b64urlJson(parts[0]),P=_b64urlJson(parts[1]);
+  if(!H||!P)return '';const now=Math.floor(Date.now()/1000);let flags=[];
+  if((H.alg||'').toLowerCase()==='none')flags.push('alg=none: signature not verified');
+  if((H.alg||'').toLowerCase().startsWith('hs'))flags.push('HMAC: test for a weak server secret');
+  if(!('exp' in P))flags.push('no exp (may never expire)');
+  else if(P.exp<now)flags.push('expired');
+  else if(P.exp-now>86400)flags.push('long expiry (~'+Math.round((P.exp-now)/86400)+'d)');
+  ['role','roles','isAdmin','admin','scope','permissions'].forEach(c=>{if(c in P)flags.push("authz claim '"+c+"'");});
+  return `<div class="explain"><div class="rh">\u2699 JWT decoded</div>
+    <div class="kv">alg=${esc(H.alg)} typ=${esc(H.typ||'')}${parts[2]?'':' (no signature)'}</div>
+    <pre>${esc(JSON.stringify(P,null,2))}</pre>
+    ${flags.length?('<div class="n" style="color:var(--amber)">'+flags.map(esc).join(' \u00b7 ')+'</div>'):''}</div>`;}
+function renderJwts(text){const toks=findJwts(text);if(!toks.length)return '';
+  return '<h4>JWTs found</h4>'+toks.map(jwtPanel).join('');}
 function pretty(body){if(!body)return '';const s=body.trim();
   if((s[0]==='{'||s[0]==='[')){try{return JSON.stringify(JSON.parse(s),null,2);}catch(e){}}
   return body;}
@@ -593,7 +613,9 @@ async function showFindingEvidence(findingId){tab('detail');
     <h4>Request headers</h4><pre>${esc(hdr(x.req_headers))}</pre>
     ${x.req_body?('<h4>Request body</h4><pre>'+esc(x.req_body)+'</pre>'):''}
     <h4>Response headers</h4><pre>${esc(hdr(x.resp_headers))}</pre>
-    <h4>Response body</h4><pre>${esc(x.resp_body||'')}</pre>`;}
+    <h4>Response body</h4><pre>${esc(x.resp_body||'')}</pre>`;
+  const jtext=[hdr(x.req_headers),x.req_body||'',hdr(x.resp_headers),x.resp_body||''].join('\n');
+  $('detailBody').innerHTML+=renderJwts(jtext);}
 function showCtx(e,id,method,host,path){e.preventDefault();ctxFlow={id,method,host,path};
   const m=$('ctxMenu');m.style.left=Math.min(e.clientX,window.innerWidth-220)+'px';
   m.style.top=Math.min(e.clientY,window.innerHeight-260)+'px';m.classList.add('show');}

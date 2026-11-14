@@ -787,6 +787,58 @@ def spider(ctx: ToolContext, start_url: str = "", max_pages: int = 0,
             "results": found[:100], "note": note}
 
 
+_JWT_RE = re.compile(r"eyJ[A-Za-z0-9_-]{5,}\.eyJ[A-Za-z0-9_-]{5,}\.[A-Za-z0-9_-]*")
+
+
+def _b64url(seg: str) -> bytes:
+    import base64
+    seg = seg + "=" * (-len(seg) % 4)
+    return base64.urlsafe_b64decode(seg.encode())
+
+
+def jwt_decode(ctx: ToolContext, token: str = "", flow_id: int = 0) -> dict:
+    """Decode a JWT (header + claims) and flag security issues. Pass a token, or
+    a flow_id to pull the first JWT from that flow. Passive; no signature check."""
+    import time as _t
+    if not token and flow_id:
+        rows = db.query("SELECT req_headers,req_body,resp_headers,resp_body FROM flows WHERE id=?", (flow_id,))
+        if rows:
+            blob = " ".join([rows[0]["req_headers"] or "", _decode(rows[0]["req_body"]),
+                             rows[0]["resp_headers"] or "", _decode(rows[0]["resp_body"])])
+            m = _JWT_RE.search(blob)
+            if m:
+                token = m.group(0)
+    if not token:
+        return {"error": "no JWT provided or found in the flow"}
+    parts = token.split(".")
+    if len(parts) < 2:
+        return {"error": "not a JWT (need header.payload.signature)"}
+    try:
+        header = json.loads(_b64url(parts[0]))
+        payload = json.loads(_b64url(parts[1]))
+    except Exception as e:
+        return {"error": f"could not decode JWT: {e}"}
+    notes = []
+    alg = str(header.get("alg", "")).lower()
+    if alg == "none":
+        notes.append("alg=none: the signature is not verified -- forge any token")
+    if alg.startswith("hs"):
+        notes.append("HMAC (HS*): security depends on a strong server secret; test for weak/known secrets")
+    if "exp" not in payload:
+        notes.append("no exp claim: token may never expire")
+    else:
+        now = int(_t.time())
+        if payload["exp"] < now:
+            notes.append("token is expired")
+        elif payload["exp"] - now > 86400:
+            notes.append(f"long expiry (~{round((payload['exp'] - now)/86400)} days)")
+    for c in ("role", "roles", "isAdmin", "admin", "scope", "permissions"):
+        if c in payload:
+            notes.append(f"authorization claim '{c}'={payload[c]} (tamper target if signature is weak)")
+    return {"header": header, "payload": payload, "security_notes": notes,
+            "signature_present": len(parts) == 3 and bool(parts[2])}
+
+
 # registry: name -> (func, is_active)
 REGISTRY = {
     "map_attack_surface": (map_attack_surface, False),
@@ -805,4 +857,5 @@ REGISTRY = {
     "llm_test": (llm_test, True),
     "spider": (spider, True),
     "kb_search": (kb_search, False),
+    "jwt_decode": (jwt_decode, False),
 }
