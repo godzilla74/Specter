@@ -44,6 +44,19 @@ def _decode(b) -> str:
     return str(b)
 
 
+def _host_only(h: str) -> str:
+    """Strip scheme and :port so a filter like '127.0.0.1:3000' matches stored
+    host '127.0.0.1'. Flows store the bare hostname."""
+    h = (h or "").strip()
+    if "://" in h:
+        h = h.split("://", 1)[1]
+    h = h.split("/")[0]
+    # strip :port but keep IPv6 bracket form intact
+    if h.count(":") == 1:
+        h = h.split(":")[0]
+    return h
+
+
 def _session_creds(name: str) -> dict:
     rows = db.query("SELECT * FROM sessions WHERE name=?", (name,))
     if not rows:
@@ -64,7 +77,7 @@ def map_attack_surface(ctx: ToolContext, host: str | None = None) -> dict:
     where, params = "", []
     if host:
         where = "WHERE host LIKE ?"
-        params = [f"%{host}%"]
+        params = [f"%{_host_only(host)}%"]
     rows = db.query(f"SELECT method,host,path,query,status,session,resp_headers "
                     f"FROM flows {where}", params)
     endpoints: dict[str, dict] = {}
@@ -112,7 +125,7 @@ def search_history(ctx: ToolContext, query: str = "", host: str = "",
     sql = "SELECT id,ts,session,method,host,path,query,status,resp_len FROM flows WHERE 1=1"
     p: list = []
     if host:
-        sql += " AND host LIKE ?"; p.append(f"%{host}%")
+        sql += " AND host LIKE ?"; p.append(f"%{_host_only(host)}%")
     if method:
         sql += " AND method=?"; p.append(method.upper())
     if status:
