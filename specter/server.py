@@ -15,10 +15,10 @@ from pathlib import Path
 from uuid import uuid4
 
 from fastapi import FastAPI, WebSocket, WebSocketDisconnect
-from fastapi.responses import HTMLResponse, JSONResponse
+from fastapi.responses import HTMLResponse, JSONResponse, Response
 from pydantic import BaseModel
 
-from . import audit, ca, config, db
+from . import audit, ca, config, db, knowledge, proxy_ctl, report
 from .agent import Agent
 from .tools import ToolContext, list_findings
 
@@ -39,6 +39,49 @@ def _startup() -> None:
 @app.get("/", response_class=HTMLResponse)
 def index() -> str:
     return (STATIC / "index.html").read_text()
+
+
+@app.get("/api/readiness")
+def readiness() -> dict:
+    px = proxy_ctl.status()
+    nflows = db.query("SELECT count(*) c FROM flows")[0]["c"]
+    nsess = db.query("SELECT count(*) c FROM sessions")[0]["c"]
+    return {
+        "proxy": px["running"],
+        "ca": ca.exists(),
+        "scope": len(SETTINGS.scope_hosts) > 0,
+        "sessions": nsess,
+        "capturing": nflows > 0,
+        "flow_count": nflows,
+    }
+
+
+@app.post("/api/proxy/start")
+def proxy_start() -> dict:
+    return proxy_ctl.start()
+
+
+@app.post("/api/proxy/stop")
+def proxy_stop() -> dict:
+    return proxy_ctl.stop()
+
+
+@app.get("/api/proxy/status")
+def proxy_status() -> dict:
+    return proxy_ctl.status()
+
+
+@app.get("/api/report")
+def report_html() -> Response:
+    target = ", ".join(SETTINGS.scope_hosts)
+    body = report.build(target)
+    return Response(content=body, media_type="text/html",
+                    headers={"Content-Disposition": "inline; filename=specter-report.html"})
+
+
+@app.get("/api/explain/{category}")
+def explain(category: str) -> dict:
+    return knowledge.explain(category)
 
 
 @app.get("/api/state")
