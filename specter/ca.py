@@ -49,25 +49,5 @@ def ensure() -> dict:
 
 
 def install_instructions() -> str:
-    cert = SPECTER_CERT
-    return f"""Specter CA generated at:
-  {CA_DIR}
-
-Install the CA so your browser trusts intercepted HTTPS (run yourself; this
-changes your system trust store, so Specter will not do it for you).
-Each command is a single line, ready to paste.
-
-  macOS - Chrome, Safari, Edge (they all use the System keychain, all users):
-    sudo security add-trusted-cert -d -r trustRoot -k /Library/Keychains/System.keychain "{cert}"
-
-  macOS - login keychain only (just you, no sudo):
-    security add-trusted-cert -r trustRoot -k ~/Library/Keychains/login.keychain-db "{cert}"
-
-  Firefox (has its own store, not the keychain): Settings > Privacy & Security >
-    Certificates > View Certificates > Authorities > Import > select the file
-    below and check "Trust this CA to identify websites":
-    {cert}
-
-Remove it when you are done testing (single line):
-  sudo security delete-certificate -c "{CN}" /Library/Keychains/System.keychain
-"""
+    from . import osenv
+    return osenv.ca_trust_instructions(CA_DIR, SPECTER_CERT, CN)

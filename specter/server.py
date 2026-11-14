@@ -18,7 +18,7 @@ from fastapi import FastAPI, WebSocket, WebSocketDisconnect
 from fastapi.responses import HTMLResponse, JSONResponse, Response
 from pydantic import BaseModel
 
-from . import audit, ca, config, db, knowledge, proxy_ctl, rag, report
+from . import audit, ca, config, db, knowledge, osenv, proxy_ctl, rag, report
 from .agent import Agent
 from .tools import ToolContext, list_findings
 
@@ -178,10 +178,8 @@ def state() -> dict:
         "active_session": _read_label(),
         "proxy_cmd": (f"mitmdump -s specter/capture.py --set confdir='{ca.CA_DIR}' "
                       f"--listen-host {config.PROXY_HOST} -p {config.PROXY_PORT}"),
-        "browser_cmd": ('/Applications/Google Chrome.app/Contents/MacOS/Google Chrome '
-                        f'--user-data-dir="{config.DATA_DIR}/chrome" '
-                        f'--proxy-server="{config.PROXY_HOST}:{config.PROXY_PORT}" '
-                        '--proxy-bypass-list="<-loopback>"'),
+        "browser_cmd": osenv.chrome_launch_cmd(config.DATA_DIR, config.PROXY_HOST, config.PROXY_PORT),
+        "platform": osenv.system(),
     }
 
 

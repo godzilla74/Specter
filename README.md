@@ -159,6 +159,15 @@ Settings live in `~/.specter/config.json` (scope, excludes, approval, model,
 auto-triage, fuzz cap). Env overrides: `SPECTER_DATA`, `SPECTER_MODEL`,
 `SPECTER_EMBED_MODEL`, `OLLAMA_HOST`, `SPECTER_PROXY_HOST`, `SPECTER_PROXY_PORT`.
 
+## Platforms
+
+Specter runs on macOS, Windows, and Linux (Python + Ollama). The in-app **CA
+cert** and **Start proxy** panels generate the correct commands for your OS
+(keychain vs `certutil` vs NSS; the right Chrome path and loopback-bypass flag).
+Running the agent on an NVIDIA GPU (e.g. a Windows box with an RTX 4080/16 GB)
+lets you use larger, more reliable tool-calling models (14B-32B), which behave
+far better than a 7B for agentic use.
+
 ## Packaging
 
 Specter installs as a normal Python package with a `specter` command:
